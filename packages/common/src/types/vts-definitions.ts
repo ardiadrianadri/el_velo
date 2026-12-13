@@ -21,6 +21,7 @@ export enum VTS_RESOURCE_TYPES {
 export interface VTSResource {
     id: string;
     description: string;
+    type: VTS_RESOURCE_TYPES;
 }
 
 export interface VTSCommandAction {
@@ -154,6 +155,7 @@ export interface VTSWaitAction {
 
 export interface VTSStep extends VTSResource {
     type: VTS_RESOURCE_TYPES.STEP;
+    action: VTSCliActions | VTSHttpActions | VTSPlaywrightActions;
 }
 
 export interface VTSCliStep extends VTSStep {
