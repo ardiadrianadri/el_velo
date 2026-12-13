@@ -8,6 +8,22 @@ import type {
     JSONObject,
 } from './runtime-definition.js';
 
+export enum VTS_RESOURCE_TYPES {
+    STEP = 'step@1.0.0',
+    STEP_GROUP = 'step-group@1.0.0',
+    CONTEXT = 'context@1.0.0',
+    EXPECTATION = 'expectation@1.0.0',
+    TEST_DEFINITION = 'test-definition@1.0.0',
+    TEST_PLAN = 'test-plan@1.0.0',
+    PLUGIN_CONFIG = 'plugin-config@1.0.0'
+}
+
+export interface VTSResource {
+    id: string;
+    description: string;
+    type: VTS_RESOURCE_TYPES;
+}
+
 export interface VTSCommandAction {
     type: CLI_ACTIONS.RUN_COMMAND;
     command: string;
@@ -137,9 +153,9 @@ export interface VTSWaitAction {
     timeout?: number;
 }
 
-export interface VTSStep {
-    id: string;
-    description: string;
+export interface VTSStep extends VTSResource {
+    type: VTS_RESOURCE_TYPES.STEP;
+    action: VTSCliActions | VTSHttpActions | VTSPlaywrightActions;
 }
 
 export interface VTSCliStep extends VTSStep {
@@ -154,22 +170,19 @@ export interface VTSPlaywrightStep extends VTSStep {
     action: VTSPlaywrightActions;
 }
 
-export interface VTSStepGroup {
-    id: string;
-    description: string;
+export interface VTSStepGroup extends VTSResource {
+    type: VTS_RESOURCE_TYPES.STEP_GROUP;
     executor: EXECUTOR_TYPE;
     stepRefs: string[];
 }
 
-export interface VTSContext {
-    id: string;
-    description: string;
+export interface VTSContext extends VTSResource {
+    type: VTS_RESOURCE_TYPES.CONTEXT;
     dockerComposeFilePath: string;
 }
 
-export interface VTSExpectationBase {
-    id: string;
-    description: string;
+export interface VTSExpectationBase extends VTSResource{
+    type: VTS_RESOURCE_TYPES.EXPECTATION;
     property: string;
 }
 
@@ -186,30 +199,29 @@ export interface VTSExpectationWithoutExpected extends VTSExpectationBase {
 export type VTSExpectation = VTSExpectationWithExpected | VTSExpectationWithoutExpected;
 
 
-export interface VTSTestDefinition {
-    id: string;
-    description: string;
+export interface VTSTestDefinition extends VTSResource {
+    type: VTS_RESOURCE_TYPES.TEST_DEFINITION;
     tags: string[];
     contextRef: string;
     stepsGroupRef: string;
     expectationsRefs: string[];
 }
 
-export interface VTSPluginConfig {
+export interface VTSPluginConfig extends VTSResource {
+    type: VTS_RESOURCE_TYPES.PLUGIN_CONFIG;
     package: string;
     enabled: boolean;
     options?: JSONObject;
 }
 
-export interface VTSTestPlan {
-    id: string;
-    description: string;
+export interface VTSTestPlan extends VTSResource {
+    type: VTS_RESOURCE_TYPES.TEST_PLAN;
     tags: string[];
     testsRefs: string[];
     plugins?: {
-        beforeRun?: VTSPluginConfig[];
-        beforeTest?: VTSPluginConfig[];
-        afterTest?: VTSPluginConfig[];
-        afterRun?: VTSPluginConfig[];
+        beforeRun?: string[];
+        beforeTest?: string[];
+        afterTest?: string[];
+        afterRun?: string[];
     }
 }

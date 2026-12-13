@@ -185,25 +185,26 @@ export interface WaitAction {
     timeout?: number;
 }
 
-export type cliAction = RunCommandAction | WriteFileAction | ReadFileAction | CheckProcessAction;
-export type httpAction = GetAction | PostAction | PutAction | DeleteAction;
-export type playwrightAction = NavigateAction | ClickAction | FillAction | PressAction | HoverAction | FocusAction | CheckAction | UncheckAction | SelectAction | UploadAction | DragAndDropAction | ScrollAction | WaitAction;
+export type CliAction = RunCommandAction | WriteFileAction | ReadFileAction | CheckProcessAction;
+export type HttpAction = GetAction | PostAction | PutAction | DeleteAction;
+export type PlaywrightAction = NavigateAction | ClickAction | FillAction | PressAction | HoverAction | FocusAction | CheckAction | UncheckAction | SelectAction | UploadAction | DragAndDropAction | ScrollAction | WaitAction;
 
 export interface Step {
     id: string;
     description: string;
+    action: CliAction | HttpAction | PlaywrightAction;
 }
 
 export interface StepCli extends Step {
-    action: cliAction;
+    action: CliAction;
 }
 
 export interface StepHttp extends Step {
-    action: httpAction;
+    action: HttpAction;
 }
 
 export interface StepPlaywright extends Step {
-    action: playwrightAction;
+    action: PlaywrightAction;
 }
 
 export interface StepGroupCli {
@@ -243,7 +244,7 @@ export interface ExpectationBase {
 
 export interface ExpectationWithExpectedValue extends ExpectationBase {
     operator: OPERATORS.EQUALS | OPERATORS.NOT_EQUALS | OPERATORS.CONTAINS | OPERATORS.NOT_CONTAINS | OPERATORS.MATCHES | OPERATORS.GREATER_THAN | OPERATORS.LESS_THAN;
-    expected?: JSONValue;
+    expected: JSONValue;
 }
 
 export interface ExpectationWithNoExpectedValue extends ExpectationBase {
