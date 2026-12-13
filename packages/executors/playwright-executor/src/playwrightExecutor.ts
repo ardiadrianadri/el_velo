@@ -1,5 +1,5 @@
-import type { PlaywrightCommand, Executor, PlaywrightResult, Environment, PlaywrightConnection, Result } from '@el_velo/common';
-import { Logger, BrowserName, VeloError, timeoutDuration, EnvironmentState, PlaywrightCommandType } from '@el_velo/common';
+import type { PlaywrightCommand, Executor, PlaywrightResult, Environment, PlaywrightConnection } from '@el_velo/common';
+import { Logger, BrowserName, VeloError, timeoutDuration, EnvironmentState, PlaywrightCommandType, Result } from '@el_velo/common';
 import { chromium, firefox, webkit } from 'playwright';
 import type { BrowserType, Browser } from 'playwright';
 import { filter, firstValueFrom, timeout } from 'rxjs';
@@ -82,7 +82,7 @@ export class PlaywrightExecutor implements Executor<PlaywrightCommand[], Playwri
             await page.close();
             await this.browserInstance.close();
 
-            return { code: CODES.SUCCESS, payload: { dom: domContent } };
+            return new Result(CODES.SUCCESS, { dom: domContent });
         } catch (e: unknown) {
             if (e instanceof VeloError) {
                 this.logger.error(PlaywrightExecutor.name, methodName, e);
