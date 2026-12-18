@@ -16,7 +16,7 @@
      "@el_velo/common": "^1.0.0"
   },
   "devDependencies": {
-    "@types/node": "^25.9.9",
+    "@types/node": "^25.9.13",
     "@vitest/coverage-v8": "^5.0.2",
     "vitest": "^5.0.2"
   }
