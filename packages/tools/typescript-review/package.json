@@ -13,9 +13,9 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "@cfworker/json-schema": "^4.1.4",
+    "@cfworker/json-schema": "^4.1.8",
     "@types/node": "^25.9.9",
-    "@vitest/coverage-v8": "^5.0.2",
+    "@vitest/coverage-v8": "^5.1.2",
     "axios": "^1.21.0",
     "openai": "^6.49.0",
     "pxpipe-proxy": "^0.15.1",
