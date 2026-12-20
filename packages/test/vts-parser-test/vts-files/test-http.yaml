@@ -1,0 +1,14 @@
+id: "test-http"
+description: "Smoke test de acciones HTTP."
+type: "test-definition@1.0.0"
+tags:
+  - "http"
+  - "smoke"
+contextRef: "context-local-e2e"
+stepsGroupRef: "group-http-suite"
+expectationsRefs:
+  - "expectation-http-status-equals"
+  - "expectation-http-status-not-equals"
+  - "expectation-http-status-greater-than"
+  - "expectation-http-status-less-than"
+  - "expectation-http-content-type-matches"

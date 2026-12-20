@@ -31,16 +31,17 @@ vi.mock('node:fs/promises', async (importOriginal): Promise<typeof FsPromises> =
 
     return {
         ...actual,
-        readdir: async (
-            path: Parameters<typeof actual.readdir>[0],
-            options?: Parameters<typeof actual.readdir>[1]
-        ): Promise<Awaited<ReturnType<typeof actual.readdir>>> => {
-            if (path === readdirMockState.failurePath) {
-                throw readdirMockState.failure;
-            }
+        readdir: new Proxy(actual.readdir, {
+            apply(target, thisArg, args): unknown {
+                const path: unknown = args[0];
 
-            return actual.readdir(path, options);
-        }
+                if (path === readdirMockState.failurePath) {
+                    throw readdirMockState.failure;
+                }
+
+                return Reflect.apply(target, thisArg, args);
+            }
+        })
     };
 });
 
@@ -185,7 +186,7 @@ export const validResources: VTSResource[] = [
     } as VTSResource,
     {
         id: 'test', description: 'Test', type: VTS_RESOURCE_TYPES.TEST_DEFINITION,
-        constextRef: 'context', contextRef: 'context', stepsGroupRef: 'group', expectationsRefs: []
+        contextRef: 'context', stepsGroupRef: 'group', expectationsRefs: []
     } as unknown as VTSResource,
     {
         id: 'expectation', description: 'Expectation', type: VTS_RESOURCE_TYPES.EXPECTATION,

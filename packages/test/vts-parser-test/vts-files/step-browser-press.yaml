@@ -1,0 +1,7 @@
+id: "step-browser-press"
+description: "Confirma el campo con Enter."
+type: "step@1.0.0"
+action:
+  type: "press"
+  selector: "#name"
+  key: "Enter"

@@ -1,0 +1,7 @@
+id: "step-browser-fill"
+description: "Rellena el nombre del formulario."
+type: "step@1.0.0"
+action:
+  type: "fill"
+  selector: "#name"
+  value: "El Velo"

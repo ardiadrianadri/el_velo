@@ -1,0 +1,6 @@
+id: "expectation-browser-title-contains"
+description: "El título incluye el nombre de la aplicación."
+type: "expectation@1.0.0"
+property: "payload.title"
+operator: "contains"
+expected: "El Velo"

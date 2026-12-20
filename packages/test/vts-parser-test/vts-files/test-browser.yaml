@@ -1,0 +1,14 @@
+id: "test-browser"
+description: "Smoke test de acciones Playwright."
+type: "test-definition@1.0.0"
+tags:
+  - "browser"
+  - "playwright"
+  - "smoke"
+contextRef: "context-local-e2e"
+stepsGroupRef: "group-browser-suite"
+expectationsRefs:
+  - "expectation-browser-title-contains"
+  - "expectation-browser-body-not-contains"
+  - "expectation-browser-errors-empty"
+  - "expectation-browser-exception-not-exists"

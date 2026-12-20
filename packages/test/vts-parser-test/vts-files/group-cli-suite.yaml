@@ -1,0 +1,7 @@
+id: "group-cli-suite"
+description: "Grupo CLI completo con subgrupos."
+type: "step-group@1.0.0"
+executor: "cli"
+stepRefs:
+  - "group-cli-process"
+  - "group-cli-files"

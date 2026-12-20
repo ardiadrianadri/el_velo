@@ -1,0 +1,9 @@
+id: "group-http-suite"
+description: "Grupo HTTP con operaciones CRUD."
+type: "step-group@1.0.0"
+executor: "http"
+stepRefs:
+  - "step-http-get"
+  - "step-http-post"
+  - "step-http-put"
+  - "step-http-delete"

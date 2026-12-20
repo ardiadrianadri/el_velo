@@ -1,0 +1,11 @@
+id: "step-http-post"
+description: "Crea un elemento de ejemplo."
+type: "step@1.0.0"
+action:
+  type: "post"
+  url: "http://localhost:3000/api/items"
+  headers:
+    content-type: "application/json"
+  body:
+    name: "item de ejemplo"
+    enabled: true

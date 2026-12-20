@@ -1,0 +1,8 @@
+id: "step-browser-upload"
+description: "Adjunta un archivo de ejemplo."
+type: "step@1.0.0"
+action:
+  type: "upload"
+  selector: "input[type=\"file\"]"
+  filePaths:
+    - "/tmp/vts-parser-upload.txt"

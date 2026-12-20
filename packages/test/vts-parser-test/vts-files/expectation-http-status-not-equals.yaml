@@ -1,0 +1,6 @@
+id: "expectation-http-status-not-equals"
+description: "La respuesta no es un error de cliente conocido."
+type: "expectation@1.0.0"
+property: "payload.status"
+operator: "not-equals"
+expected: 404

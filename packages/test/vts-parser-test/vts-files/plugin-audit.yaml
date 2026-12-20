@@ -1,0 +1,10 @@
+id: "plugin-audit"
+description: "Plugin de auditoría de ejemplo para los hooks del plan."
+type: "plugin-config@1.0.0"
+package: "@el_velo/example-audit-plugin"
+enabled: true
+options:
+  includeSteps: true
+  labels:
+    - "e2e"
+    - "parser"

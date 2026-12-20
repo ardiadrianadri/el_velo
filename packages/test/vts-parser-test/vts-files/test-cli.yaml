@@ -1,0 +1,11 @@
+id: "test-cli"
+description: "Smoke test de acciones CLI."
+type: "test-definition@1.0.0"
+tags:
+  - "cli"
+  - "smoke"
+contextRef: "context-local-e2e"
+stepsGroupRef: "group-cli-suite"
+expectationsRefs:
+  - "expectation-cli-exists"
+  - "expectation-cli-output-not-empty"

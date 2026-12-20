@@ -1,0 +1,6 @@
+id: "step-browser-check"
+description: "Marca la casilla de aceptación."
+type: "step@1.0.0"
+action:
+  type: "check"
+  selector: "#accept-terms"

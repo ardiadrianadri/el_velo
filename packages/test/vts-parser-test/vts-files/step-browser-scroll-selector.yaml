@@ -1,0 +1,6 @@
+id: "step-browser-scroll-selector"
+description: "Desplaza hasta la lista de resultados."
+type: "step@1.0.0"
+action:
+  type: "scroll"
+  selector: "#results"

@@ -1,0 +1,6 @@
+id: "step-browser-focus"
+description: "Enfoca el campo del nombre."
+type: "step@1.0.0"
+action:
+  type: "focus"
+  selector: "#name"

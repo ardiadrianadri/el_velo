@@ -1,0 +1,25 @@
+# `testsRefs` es el nombre definido por TypeScript; `testRefs` satisface el esquema actual del parser.
+id: "plan-vts-parser-e2e"
+description: "Plan completo de ejemplo para recorrer el parser VTS de extremo a extremo."
+type: "test-plan@1.0.0"
+tags:
+  - "e2e"
+  - "parser"
+  - "example"
+testsRefs:
+  - "test-cli"
+  - "test-http"
+  - "test-browser"
+testRefs:
+  - "test-cli"
+  - "test-http"
+  - "test-browser"
+plugins:
+  beforeRun:
+    - "plugin-audit"
+  beforeTest:
+    - "plugin-observability"
+  afterTest:
+    - "plugin-observability"
+  afterRun:
+    - "plugin-audit"

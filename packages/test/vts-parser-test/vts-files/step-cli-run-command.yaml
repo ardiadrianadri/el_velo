@@ -1,0 +1,8 @@
+id: "step-cli-run-command"
+description: "Consulta la versión de Node.js."
+type: "step@1.0.0"
+action:
+  type: "run-command"
+  command:
+    - "node"
+    - "--version"

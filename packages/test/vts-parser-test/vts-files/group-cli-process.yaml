@@ -1,0 +1,7 @@
+id: "group-cli-process"
+description: "Grupo CLI para comandos y procesos."
+type: "step-group@1.0.0"
+executor: "cli"
+stepRefs:
+  - "step-cli-run-command"
+  - "step-cli-check-process"

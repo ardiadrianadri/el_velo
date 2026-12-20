@@ -189,7 +189,7 @@ export const vtsTestDefinitionSchema: Schema = {
             minContains: 1
         }
     },
-    required: ['id','description', 'type', 'constextRef', 'stepsGroupRef', 'expectationsRefs']
+    required: ['id','description', 'type', 'contextRef', 'stepsGroupRef', 'expectationsRefs']
 };
 
 export const VTSPluginConfigSchema: Schema = {

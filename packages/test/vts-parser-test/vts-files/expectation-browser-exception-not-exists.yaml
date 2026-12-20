@@ -1,0 +1,5 @@
+id: "expectation-browser-exception-not-exists"
+description: "No hay una excepción asociada al test."
+type: "expectation@1.0.0"
+property: "payload.exception"
+operator: "not-exists"

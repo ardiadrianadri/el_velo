@@ -1,0 +1,7 @@
+id: "group-browser-navigation"
+description: "Grupo Playwright para navegación y espera."
+type: "step-group@1.0.0"
+executor: "playwright"
+stepRefs:
+  - "step-browser-navigate"
+  - "step-browser-wait"

@@ -1,0 +1,6 @@
+id: "expectation-http-status-greater-than"
+description: "El código de estado es positivo."
+type: "expectation@1.0.0"
+property: "payload.status"
+operator: "greater-than"
+expected: 0

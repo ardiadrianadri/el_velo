@@ -1,0 +1,6 @@
+id: "step-browser-hover"
+description: "Pasa el cursor por el menú."
+type: "step@1.0.0"
+action:
+  type: "hover"
+  selector: "nav a"

@@ -1,0 +1,9 @@
+id: "step-browser-select"
+description: "Selecciona los países de ejemplo."
+type: "step@1.0.0"
+action:
+  type: "select"
+  selector: "#country"
+  values:
+    - "ES"
+    - "FR"

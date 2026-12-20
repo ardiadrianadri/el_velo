@@ -1,0 +1,10 @@
+id: "group-browser-interactions"
+description: "Grupo Playwright para interacciones avanzadas."
+type: "step-group@1.0.0"
+executor: "playwright"
+stepRefs:
+  - "step-browser-hover"
+  - "step-browser-upload"
+  - "step-browser-drag-and-drop"
+  - "step-browser-scroll-selector"
+  - "step-browser-scroll-coordinates"

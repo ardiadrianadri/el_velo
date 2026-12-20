@@ -1,0 +1,9 @@
+id: "plugin-observability"
+description: "Plugin de observabilidad de ejemplo para los hooks de cada test."
+type: "plugin-config@1.0.0"
+package: "@el_velo/example-observability-plugin"
+enabled: false
+options:
+  mode: "compact"
+  redactHeaders:
+    - "authorization"
