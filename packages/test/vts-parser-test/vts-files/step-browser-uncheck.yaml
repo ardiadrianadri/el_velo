@@ -1,0 +1,6 @@
+id: "step-browser-uncheck"
+description: "Desmarca la casilla opcional."
+type: "step@1.0.0"
+action:
+  type: "uncheck"
+  selector: "#newsletter"

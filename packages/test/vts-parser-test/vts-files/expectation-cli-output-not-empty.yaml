@@ -1,0 +1,5 @@
+id: "expectation-cli-output-not-empty"
+description: "La salida estándar contiene texto."
+type: "expectation@1.0.0"
+property: "payload.stdout"
+operator: "is-not-empty"

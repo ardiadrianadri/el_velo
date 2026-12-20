@@ -1,0 +1,7 @@
+id: "step-cli-write-file"
+description: "Escribe un archivo temporal de ejemplo."
+type: "step@1.0.0"
+action:
+  type: "write-file"
+  filePath: "/tmp/vts-parser-e2e.txt"
+  content: "VTS parser e2e fixture"

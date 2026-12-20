@@ -1,0 +1,7 @@
+id: "step-browser-drag-and-drop"
+description: "Arrastra una tarjeta a la columna de destino."
+type: "step@1.0.0"
+action:
+  type: "dragAndDrop"
+  sourceSelector: "#card-1"
+  targetSelector: "#column-done"

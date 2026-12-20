@@ -1,0 +1,6 @@
+id: "step-cli-check-process"
+description: "Comprueba el proceso de Node.js."
+type: "step@1.0.0"
+action:
+  type: "check-process"
+  processName: "node"

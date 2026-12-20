@@ -1,0 +1,4 @@
+id: "context-local-e2e"
+description: "Contexto local de ejemplo para los tests del plan."
+type: "context@1.0.0"
+dockerComposeFilePath: "../docker-compose.e2e.yaml"

@@ -1,0 +1,5 @@
+id: "expectation-browser-errors-empty"
+description: "No se registraron errores de página."
+type: "expectation@1.0.0"
+property: "payload.errors"
+operator: "is-empty"

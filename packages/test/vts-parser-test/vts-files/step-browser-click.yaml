@@ -1,0 +1,6 @@
+id: "step-browser-click"
+description: "Envía el formulario."
+type: "step@1.0.0"
+action:
+  type: "click"
+  selector: "button[type=\"submit\"]"

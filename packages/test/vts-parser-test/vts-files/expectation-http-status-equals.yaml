@@ -1,0 +1,6 @@
+id: "expectation-http-status-equals"
+description: "La respuesta HTTP es correcta."
+type: "expectation@1.0.0"
+property: "payload.status"
+operator: "equals"
+expected: 200

@@ -1,0 +1,7 @@
+id: "step-browser-scroll-coordinates"
+description: "Desplaza la página a unas coordenadas."
+type: "step@1.0.0"
+action:
+  type: "scroll"
+  x: 0
+  y: 640

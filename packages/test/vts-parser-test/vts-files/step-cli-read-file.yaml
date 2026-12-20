@@ -1,0 +1,6 @@
+id: "step-cli-read-file"
+description: "Lee el archivo temporal de ejemplo."
+type: "step@1.0.0"
+action:
+  type: "read-file"
+  filePath: "/tmp/vts-parser-e2e.txt"

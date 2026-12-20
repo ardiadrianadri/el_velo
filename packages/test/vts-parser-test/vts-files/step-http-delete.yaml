@@ -1,0 +1,8 @@
+id: "step-http-delete"
+description: "Elimina un elemento de ejemplo."
+type: "step@1.0.0"
+action:
+  type: "delete"
+  url: "http://localhost:3000/api/items/42"
+  headers:
+    accept: "application/json"

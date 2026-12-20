@@ -1,0 +1,7 @@
+id: "group-cli-files"
+description: "Grupo CLI para operaciones de archivos."
+type: "step-group@1.0.0"
+executor: "cli"
+stepRefs:
+  - "step-cli-write-file"
+  - "step-cli-read-file"

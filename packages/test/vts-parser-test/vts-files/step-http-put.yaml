@@ -1,0 +1,11 @@
+id: "step-http-put"
+description: "Actualiza un elemento de ejemplo."
+type: "step@1.0.0"
+action:
+  type: "put"
+  url: "http://localhost:3000/api/items/42"
+  headers:
+    content-type: "application/json"
+  body:
+    name: "item actualizado"
+    enabled: true

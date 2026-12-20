@@ -1,0 +1,6 @@
+id: "expectation-browser-body-not-contains"
+description: "La página no muestra un error."
+type: "expectation@1.0.0"
+property: "payload.body"
+operator: "not-contains"
+expected: "error"

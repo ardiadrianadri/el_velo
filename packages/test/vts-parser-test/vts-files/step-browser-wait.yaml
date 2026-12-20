@@ -1,0 +1,7 @@
+id: "step-browser-wait"
+description: "Espera a que aparezca el mensaje de confirmación."
+type: "step@1.0.0"
+action:
+  type: "wait"
+  selector: "#success-message"
+  timeout: 3000

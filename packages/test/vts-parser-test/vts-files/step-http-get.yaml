@@ -1,0 +1,8 @@
+id: "step-http-get"
+description: "Obtiene el estado del servicio."
+type: "step@1.0.0"
+action:
+  type: "get"
+  url: "http://localhost:3000/api/health"
+  headers:
+    accept: "application/json"

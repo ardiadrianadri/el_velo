@@ -1,0 +1,8 @@
+id: "group-browser-suite"
+description: "Grupo Playwright completo con subgrupos."
+type: "step-group@1.0.0"
+executor: "playwright"
+stepRefs:
+  - "group-browser-navigation"
+  - "group-browser-form"
+  - "group-browser-interactions"

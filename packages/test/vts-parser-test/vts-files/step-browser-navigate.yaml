@@ -1,0 +1,6 @@
+id: "step-browser-navigate"
+description: "Abre la aplicación local."
+type: "step@1.0.0"
+action:
+  type: "navigate"
+  url: "http://localhost:8080/"

@@ -1,0 +1,12 @@
+id: "group-browser-form"
+description: "Grupo Playwright para campos y controles."
+type: "step-group@1.0.0"
+executor: "playwright"
+stepRefs:
+  - "step-browser-fill"
+  - "step-browser-focus"
+  - "step-browser-press"
+  - "step-browser-click"
+  - "step-browser-check"
+  - "step-browser-uncheck"
+  - "step-browser-select"

@@ -1,0 +1,5 @@
+id: "expectation-cli-exists"
+description: "El proceso informa de un código de salida."
+type: "expectation@1.0.0"
+property: "payload.exitCode"
+operator: "exists"
