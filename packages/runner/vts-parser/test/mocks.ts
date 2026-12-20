@@ -32,8 +32,8 @@ vi.mock('node:fs/promises', async (importOriginal): Promise<typeof FsPromises> =
     return {
         ...actual,
         readdir: new Proxy(actual.readdir, {
-            apply(target, thisArg, args) {
-                const [path] = args;
+            apply(target, thisArg, args): unknown {
+                const path: unknown = args[0];
 
                 if (path === readdirMockState.failurePath) {
                     throw readdirMockState.failure;
