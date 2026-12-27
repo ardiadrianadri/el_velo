@@ -15,7 +15,7 @@ import type {
     Service
 } from '@el_velo/common';
 
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 import { readFile } from 'fs/promises';
 import { load } from 'js-yaml';
 import { Validator } from '@cfworker/json-schema';
@@ -32,7 +32,7 @@ export class DockerComposeParser {
     constructor (dockerComposeFilePath: string, private logger: Logger = new Logger()) {
         const methodName = 'constructor';
         this.logger.info(DockerComposeParser.name, methodName, `dockerComposeFilePath: ${dockerComposeFilePath}`);
-        this.fullDockerComposeFilePath = join(process.cwd(), dockerComposeFilePath);
+        this.fullDockerComposeFilePath = resolve(process.cwd(), dockerComposeFilePath);
     }
 
     private async validateDockerComposeFile(directory: string): Promise<boolean> {
@@ -61,8 +61,38 @@ export class DockerComposeParser {
             throw error;
         }
 
-        const fileContent = await readFile(path, 'utf-8');
-        const dockerCompose: DockerComposeFile = load(fileContent, {filename: path }) as DockerComposeFile;
+        let fileContent;
+        try {
+             fileContent = await readFile(path, 'utf-8');
+        } catch (e:  unknown) {
+            let error; 
+            if (e instanceof Error) {
+                error = e;
+                this.logger.error(DockerComposeParser.name, methodName, error, CODES.CANT_ACCESS_DOCKER_COMPOSE_FOLDER);
+            } else {
+                error = new VeloError(CODES.CANT_ACCESS_DOCKER_COMPOSE_FOLDER, 'Can\'t read Docker Compose file');
+                this.logger.error(DockerComposeParser.name, methodName, error);
+            }
+
+            throw error;
+        }
+
+        let dockerCompose: DockerComposeFile;
+        try {
+            dockerCompose = load(fileContent, {filename: path }) as DockerComposeFile;
+        } catch (e: unknown) {
+            let error;
+
+            if (e instanceof Error) {
+                error = e;
+                this.logger.error(DockerComposeParser.name, methodName, error, CODES.DOCKER_COMPOSE_FILE_PARSE_ERROR);
+            } else {
+                error = new VeloError(CODES.DOCKER_COMPOSE_FILE_PARSE_ERROR, 'Couldn\'t parse Docker Compose file');
+                this.logger.error(DockerComposeParser.name, methodName, error);
+            }
+
+            throw error;
+        }
 
         const validator = new Validator(dockerComposeSchema);
         const dockerCompseValidation = validator.validate(dockerCompose);
@@ -85,9 +115,20 @@ export class DockerComposeParser {
 
         return Array.isArray(environment)
             ? environment.reduce((acc, value) => {
+                let key;
+                let val;
+
+                const separatorIndex = value.indexOf('=');
+                if (separatorIndex !== -1) {
+                    key = value.slice(0, separatorIndex);
+                    val = value.slice(separatorIndex + 1);
+                } else {
+                    key = value;
+                    val = value;
+                }
                 return {
                     ...acc,
-                    [value]: null
+                    [key]: val
                 };
             }, {})
             : environment;
@@ -115,7 +156,7 @@ export class DockerComposeParser {
 
         return ports.map(port => {
             return typeof(port) === 'object'
-                ? `${port.target}:${port.published ?? port.target}`
+                ? `${port.published ?? port.target}:${port.target}`
                 : typeof(port) === 'string' && port.includes(':')
                     ? port
                     : `${port}:${port}`;
@@ -143,7 +184,7 @@ export class DockerComposeParser {
 
         return volumes.map(volume => {
             return typeof(volume) === 'object'
-                ? `${volume.target}:${volume.source ?? volume.target}`
+                ? `${volume.source ?? volume.target}:${volume.target}`
                 : volume.includes(':')
                     ? volume
                     : `${volume}:${volume}`;
@@ -165,6 +206,12 @@ export class DockerComposeParser {
                 volumes: this.buildVolumesMapping(dockerComposeService.volumes)
             };
         });
+
+        if (services.length === 0 || !services[0].name) {
+            const error = new VeloError(CODES.NO_SERVICE_DEFINED, 'There isn\'t any valid service after parsing the Docker Compose file');
+            this.logger.error(DockerComposeParser.name, methodName, error);
+            throw error;
+        }
 
         return new DockerEnvironment(services, services[0].name);
     }

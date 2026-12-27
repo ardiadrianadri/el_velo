@@ -127,6 +127,35 @@ describe('DockerEnvironment test', () => {
             expect(mockContainerBuilder.withNetwork).not.toHaveBeenCalled();
         });
 
+        it('should pass defined environment values as strings and omit null values', async () => {
+            const env = new DockerEnvironment(
+                [{
+                    name: 'app',
+                    image: 'node',
+                    environment: {
+                        TEXT: 'value',
+                        NUMBER: 0,
+                        BOOLEAN: false,
+                        EMPTY: '',
+                        UNSET: null
+                    }
+                }],
+                'app',
+                mockLogger as any,
+                pathValidationMock as any,
+                dockerServiceValidator as any
+            );
+
+            await env.start();
+
+            expect(mockContainerBuilder.withEnvironment).toHaveBeenCalledWith({
+                TEXT: 'value',
+                NUMBER: '0',
+                BOOLEAN: 'false',
+                EMPTY: ''
+            });
+        });
+
         it('should stop cleanly after a network startup failure', async () => {
             networkStartMock.mockRejectedValueOnce(new Error('network error'));
 

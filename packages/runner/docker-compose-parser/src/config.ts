@@ -21,6 +21,10 @@ export const CODES: Record<string, Code> = {
     CANT_ACCESS_DOCKER_COMPOSE_FOLDER: {
         id: '6004',
         description: 'Cannot access Docker Compose folder.',
+    },
+    NO_SERVICE_DEFINED: {
+        id: '6005',
+        description: 'The parser couldn\'t define a valid service from the Docker compose file'
     }
 };
 

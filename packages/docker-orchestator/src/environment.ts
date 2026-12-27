@@ -307,9 +307,13 @@ export class DockerEnvironment implements Environment {
         this.logger.debug(DockerEnvironment.name, methodName, 'Configuring docker environment');
         const environment = service.environment 
             ? Object.entries(service.environment).reduce((acc, value) => {
+                if (value[1] === null) {
+                    return acc;
+                }
+
                 return {
                     ...acc,
-                    [value[0]]: `${value[1]}`
+                    [value[0]]:`${value[1]}`
                 };
             }, {})
             : {};
