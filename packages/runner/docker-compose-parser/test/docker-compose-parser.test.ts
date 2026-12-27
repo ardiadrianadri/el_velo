@@ -1,0 +1,246 @@
+import {
+    afterEach,
+    describe,
+    expect,
+    it,
+    vi
+} from 'vitest';
+
+import type {
+    ComposeYamlScalar,
+    DockerComposeFile
+} from '@el_velo/common';
+
+import {
+    asLogger,
+    cleanupTempDirs,
+    createTempDir,
+    makeLogger,
+    parserPath,
+    rejectPathValidation,
+    writeComposeFile
+} from './mocks.js';
+import { CODES } from '../src/config.js';
+import { DockerComposeParser } from '../src/docker-compose-parser.js';
+
+afterEach(async () => {
+    vi.restoreAllMocks();
+    await cleanupTempDirs();
+});
+
+describe('DockerComposeParser construction and file loading', () => {
+    it('logs construction and resolves a valid Compose file', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: {
+                api: { image: 'example/api' }
+            }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser(parserPath(filePath), asLogger(logger));
+
+        await expect(parser.getDockerComposeFile(filePath)).resolves.toEqual({
+            services: {
+                api: { image: 'example/api' }
+            }
+        });
+        expect(logger.info).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'constructor',
+            `dockerComposeFilePath: ${parserPath(filePath)}`
+        );
+        expect(logger.debug).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getDockerComposeFile',
+            'Starting docker compese file parsing'
+        );
+    });
+
+    it('rejects a missing path and logs the file-not-found error', async () => {
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('missing-compose.yaml', asLogger(logger));
+
+        await expect(parser.getDockerComposeFile('/path/that/does/not/exist.yaml'))
+            .rejects.toMatchObject({ code: CODES.DOCKER_COMPOSE_FILE_NOT_FOUND });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getDockerComposeFile',
+            expect.objectContaining({ code: CODES.DOCKER_COMPOSE_FILE_NOT_FOUND })
+        );
+    });
+
+    it('rejects a directory because a Compose path must refer to a file', async () => {
+        const directory = await createTempDir();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
+
+        await expect(parser.getDockerComposeFile(directory))
+            .rejects.toMatchObject({ code: CODES.DOCKER_COMPOSE_FILE_NOT_FOUND });
+    });
+
+    it('returns a not-found error when path validation throws', async () => {
+        rejectPathValidation();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
+
+        await expect(parser.getDockerComposeFile('compose.yaml'))
+            .rejects.toMatchObject({ code: CODES.DOCKER_COMPOSE_FILE_NOT_FOUND });
+    });
+
+    it('rejects a YAML document that does not match the Compose schema', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: {
+                api: { image: 123 }
+            }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+
+        await expect(parser.getDockerComposeFile(filePath))
+            .rejects.toMatchObject({ code: CODES.INVALID_DOCKER_COMPOSE_FILE });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getDockerComposeFile',
+            expect.objectContaining({ code: CODES.INVALID_DOCKER_COMPOSE_FILE })
+        );
+    });
+
+    it('propagates YAML syntax errors from the YAML loader', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, 'services: [');
+        const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
+
+        await expect(parser.getDockerComposeFile(filePath)).rejects.toThrow();
+    });
+});
+
+describe('DockerComposeParser value builders', () => {
+    const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
+
+    it('builds environment variables from arrays, objects and absent values', () => {
+        expect(parser.buildEnvironment(undefined)).toEqual({});
+        expect(parser.buildEnvironment(['FEATURE', 'EMPTY'])).toEqual({ FEATURE: null, EMPTY: null });
+
+        const environment: Record<string, ComposeYamlScalar> = {
+            MODE: 'test',
+            RETRIES: 3,
+            ENABLED: true,
+            OPTIONAL: null
+        };
+        expect(parser.buildEnvironment(environment)).toBe(environment);
+    });
+
+    it('builds commands from strings, arrays and absent values', () => {
+        expect(parser.buildCommand(undefined)).toEqual([]);
+        expect(parser.buildCommand(null)).toEqual([]);
+        expect(parser.buildCommand('')).toEqual([]);
+        expect(parser.buildCommand('node server.js')).toEqual(['node', 'server.js']);
+
+        const command = ['node', 'server.js'];
+        expect(parser.buildCommand(command)).toBe(command);
+    });
+
+    it('builds port mappings for published, implicit and string ports', () => {
+        expect(parser.buildPortsMapping(undefined)).toEqual([]);
+        expect(parser.buildPortsMapping([
+            { target: 80, published: 8080 },
+            { target: 443 },
+            '9000:90',
+            '3000',
+            53
+        ])).toEqual(['80:8080', '443:443', '9000:90', '3000:3000', '53:53']);
+    });
+
+    it('converts exposed ports to strings', () => {
+        expect(parser.buildExposePorts(undefined)).toEqual([]);
+        expect(parser.buildExposePorts([80, '443', 3000])).toEqual(['80', '443', '3000']);
+    });
+
+    it('builds volume mappings for mount objects and string declarations', () => {
+        expect(parser.buildVolumesMapping(undefined)).toEqual([]);
+        expect(parser.buildVolumesMapping([
+            { target: '/data', source: './data' },
+            { target: '/cache' },
+            './logs:/var/log',
+            '/scratch'
+        ])).toEqual(['/data:./data', '/cache:/cache', './logs:/var/log', '/scratch:/scratch']);
+    });
+});
+
+describe('DockerComposeParser environment conversion', () => {
+    it('converts services and selects the first service as the entrypoint', () => {
+        const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
+        const compose: DockerComposeFile = {
+            services: {
+                api: {
+                    image: 'example/api',
+                    environment: { MODE: 'test' },
+                    command: ['node', 'server.js'],
+                    ports: ['8080:80', { target: 443, published: 8443 }],
+                    expose: [80, '443'],
+                    volumes: ['./data:/data', { target: '/cache' }]
+                },
+                worker: { image: 'example/worker' }
+            }
+        };
+
+        expect(parser.dockerComposeToEnvironment(compose)).toMatchObject({
+            entrypoint: 'api',
+            services: [
+                {
+                    name: 'api',
+                    image: 'example/api',
+                    environment: { MODE: 'test' },
+                    command: ['node', 'server.js'],
+                    portsMapping: ['8080:80', '443:8443'],
+                    exposePorts: ['80', '443'],
+                    volumes: ['./data:/data', '/cache:/cache']
+                },
+                {
+                    name: 'worker',
+                    image: 'example/worker',
+                    environment: {},
+                    command: [],
+                    portsMapping: [],
+                    exposePorts: [],
+                    volumes: []
+                }
+            ]
+        });
+    });
+
+    it('parses a Compose file end to end', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: {
+                api: {
+                    image: 'example/api',
+                    environment: ['FEATURE'],
+                    command: 'node server.js',
+                    ports: [8080],
+                    expose: [80],
+                    volumes: ['/tmp/data']
+                }
+            }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser(parserPath(filePath), asLogger(logger));
+
+        expect(await parser.parse()).toMatchObject({
+            entrypoint: 'api',
+            services: [{
+                name: 'api',
+                image: 'example/api',
+                environment: { FEATURE: null },
+                command: ['node', 'server.js'],
+                portsMapping: ['8080:8080'],
+                exposePorts: ['80'],
+                volumes: ['/tmp/data:/tmp/data']
+            }]
+        });
+        expect(logger.info).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'parse',
+            'Building environment for test'
+        );
+    });
+});

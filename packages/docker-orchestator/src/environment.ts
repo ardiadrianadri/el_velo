@@ -305,12 +305,20 @@ export class DockerEnvironment implements Environment {
     private async configContainer(service: Service, network: StartedNetwork | null): Promise<RunningContainer> {
         const methodName = 'configContainer';
         this.logger.debug(DockerEnvironment.name, methodName, 'Configuring docker environment');
+        const environment = service.environment 
+            ? Object.entries(service.environment).reduce((acc, value) => {
+                return {
+                    ...acc,
+                    [value[0]]: `${value[1]}`
+                };
+            }, {})
+            : {};
         const ports = service.exposePorts && service.exposePorts.length > 0
             ? service.exposePorts.map(num => Number.parseInt(num))
             : [];
         let genericContainer = new GenericContainer(service.image)
             .withExposedPorts(...ports)
-            .withEnvironment(service.environment ?? {});
+            .withEnvironment(environment);
 
         if (Array.isArray(service.command) && service.command.length > 0) {
             genericContainer = genericContainer.withCommand(service.command);

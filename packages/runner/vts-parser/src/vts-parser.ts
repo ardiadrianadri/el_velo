@@ -38,6 +38,9 @@ import type {
     VeloPluginConfig,
     TestPlan
 } from '@el_velo/common';
+import {
+    PathValidation
+} from '@el_velo/common';
 import { 
     Logger,
     VeloError,
@@ -56,7 +59,7 @@ import {
     EXECUTOR_TYPE,
     OPERATORS
 } from '@el_velo/common';
-import { stat, readdir, access, constants, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { load } from'js-yaml';
 import { Validator } from '@cfworker/json-schema';
@@ -226,14 +229,9 @@ export class VTSParser {
         const methodName = 'validateVTSFolder';
         this.logger.debug(VTSParser.name, methodName, 'Validating VTS folder');
         try {
-            if (!directory) {
-                return false;
-            }
+            const pathValidation = new PathValidation();
 
-            await access(directory, constants.R_OK);
-            const stats = await stat(directory);
-
-            return stats.isDirectory();
+            return await pathValidation.validate(directory) && await pathValidation.isAFolder(directory);
         }
         catch {
             return false;
