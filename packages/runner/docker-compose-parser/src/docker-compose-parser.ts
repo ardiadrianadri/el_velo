@@ -18,7 +18,7 @@ import type {
 } from '@el_velo/common';
 
 import { parse as parseDotEnv } from 'dotenv';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readFile } from 'fs/promises';
 import { load } from 'js-yaml';
 import { Validator } from '@cfworker/json-schema';
@@ -167,9 +167,7 @@ export class DockerComposeParser {
                 }
 
                 if (!val) {
-                    const error = new VeloError(CODES.EMPTY_ENVIRONMENT_VARIABLE, `The environment variable ${key} is empty`);
-                    this.logger.error(DockerComposeParser.name, methodName, error);
-                    throw error;
+                    this.logger.warn(DockerComposeParser.name, methodName, `The environment variable ${key} is empty`, CODES.EMPTY_ENVIRONMENT_VARIABLE);
                 }
 
                 return {
@@ -230,6 +228,12 @@ export class DockerComposeParser {
         return ports.map(port => `${port}`);
     }
 
+    private resolveBindMountSource(source: string): string {
+        return isAbsolute(source)
+            ? source
+            : resolve(dirname(this.fullDockerComposeFilePath), source);
+    }
+
     public buildVolumesMapping (volumes:  (string | DockerComposeMount)[] | undefined): string[] {
         const methodName = 'buildVolumesMapping';
         this.logger.debug(DockerComposeParser.name, methodName, 'Building the volumes mapping between host and container');
@@ -244,16 +248,23 @@ export class DockerComposeParser {
                     return null;
                 }
 
-                return `${volume.source ?? volume.target}:${volume.target}:${volume.read_only ? 'ro' : 'rw'}`;
+                const source = this.resolveBindMountSource(volume.source ?? volume.target);
+                return `${source}:${volume.target}:${volume.read_only ? 'ro' : 'rw'}`;
             } else {
-                if (volume.includes(':')) {
+                const sourceSeparatorIndex = volume.indexOf(':');
+                if (sourceSeparatorIndex !== -1) {
+                    const source = volume.slice(0, sourceSeparatorIndex);
+                    if (source.startsWith('.')) {
+                        return `${this.resolveBindMountSource(source)}${volume.slice(sourceSeparatorIndex)}`;
+                    }
+
                     return volume;
-                } else {
-                    const error = new VeloError(CODES.VOLUME_CONFIGURATION_INFERRED, 'There is not container path or read/write permission defined for the volume. The volume will be mounted with the same path and read/write permissions');
-                    this.logger.warn(DockerComposeParser.name, methodName, error.message, error.code);
-                    return `${volume}:${volume}:rw`;
                 }
 
+                const source = this.resolveBindMountSource(volume);
+                const error = new VeloError(CODES.VOLUME_CONFIGURATION_INFERRED, 'There is not container path or read/write permission defined for the volume. The volume will be mounted with the same path and read/write permissions');
+                this.logger.warn(DockerComposeParser.name, methodName, error.message, error.code);
+                return `${source}:${source}:rw`;
             }
         }).filter(volume => volume !== null);
     }

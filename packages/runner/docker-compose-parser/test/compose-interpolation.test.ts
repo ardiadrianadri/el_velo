@@ -16,18 +16,20 @@ describe('Compose interpolation', () => {
             NAME: 'service',
             TAG: 'v1'
         })).toBe('repo/service:v1/');
+        expect(interpolateComposeString('$UNDEFINED', { UNDEFINED: undefined })).toBe('');
     });
 
     it('preserves malformed braced expressions and dollar signs without variable names', () => {
         expect(interpolateComposeString('literal ${BROKEN', {})).toBe('literal ${BROKEN');
         expect(interpolateComposeString('literal $/path', {})).toBe('literal $/path');
+        expect(interpolateComposeString('literal ${1INVALID}', {})).toBe('literal ${1INVALID}');
     });
 
     it('supports default and alternative operators with set and empty values', () => {
         expect(interpolateComposeString(
-            '${UNSET:-fallback}/${EMPTY:-fallback}/${EMPTY-default}/${SET-default}/${SET:-fallback}/${SET:+yes}/${EMPTY:+no}/${EMPTY+yes}/${UNSET+no}',
+            '${UNSET:-fallback}/${EMPTY:-fallback}/${EMPTY-default}/${SET-default}/${UNSET-default}/${SET:-fallback}/${SET:+yes}/${EMPTY:+no}/${EMPTY+yes}/${UNSET+no}',
             { EMPTY: '', SET: 'value' }
-        )).toBe('fallback/fallback//value/value/yes//yes/');
+        )).toBe('fallback/fallback//value/default/value/yes//yes/');
     });
 
     it('supports nested defaults and escaped dollar signs', () => {
@@ -37,12 +39,17 @@ describe('Compose interpolation', () => {
     });
 
     it('interpolates values recursively without changing mapping keys or non-string values', () => {
+        const nullPrototypeObject = { value: '$VALUE' };
+        Object.setPrototypeOf(nullPrototypeObject, null);
+        const date = new Date(0);
         expect(interpolateComposeValues({
             '$KEY': '$VALUE',
             command: ['$COMMAND', '${MISSING:-fallback}'],
             count: 3,
             enabled: true,
-            absent: null
+            absent: null,
+            nullPrototypeObject,
+            date
         }, {
             VALUE: 'resolved',
             COMMAND: 'node'
@@ -51,8 +58,11 @@ describe('Compose interpolation', () => {
             command: ['node', 'fallback'],
             count: 3,
             enabled: true,
-            absent: null
+            absent: null,
+            nullPrototypeObject: { value: 'resolved' },
+            date
         });
+        expect(interpolateComposeValues(date, {})).toBe(date);
     });
 
     it('throws a structured interpolation error for unavailable required variables', () => {
@@ -64,5 +74,11 @@ describe('Compose interpolation', () => {
             }));
         expect(() => interpolateComposeString('${REQUIRED?Set REQUIRED}', {}))
             .toThrow(expect.objectContaining({ variableName: 'REQUIRED' }));
+        expect(() => interpolateComposeString('${REQUIRED:?}', {}))
+            .toThrow(expect.objectContaining({ variableName: 'REQUIRED' }));
+        expect(() => interpolateComposeString('${REQUIRED?}', {}))
+            .toThrow(expect.objectContaining({ variableName: 'REQUIRED' }));
+        expect(interpolateComposeString('${SET:?Set SET}/${SET?Set SET}', { SET: 'present' }))
+            .toBe('present/present');
     });
 });

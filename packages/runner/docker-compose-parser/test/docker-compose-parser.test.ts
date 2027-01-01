@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import {
     afterEach,
     describe,
@@ -6,9 +7,11 @@ import {
     vi
 } from 'vitest';
 import type * as FsPromises from 'fs/promises';
+import type * as JsYaml from 'js-yaml';
 
-const { readFileMock } = vi.hoisted(() => ({
-    readFileMock: vi.fn<typeof FsPromises.readFile>()
+const { readFileMock, yamlLoadMock } = vi.hoisted(() => ({
+    readFileMock: vi.fn<typeof FsPromises.readFile>(),
+    yamlLoadMock: vi.fn<typeof JsYaml.load>()
 }));
 
 vi.mock('fs/promises', async importOriginal => {
@@ -18,6 +21,16 @@ vi.mock('fs/promises', async importOriginal => {
     return {
         ...actual,
         readFile: readFileMock
+    };
+});
+
+vi.mock('js-yaml', async importOriginal => {
+    const actual = await importOriginal<typeof JsYaml>();
+    yamlLoadMock.mockImplementation(actual.load);
+
+    return {
+        ...actual,
+        load: yamlLoadMock
     };
 });
 
@@ -136,6 +149,42 @@ describe('DockerComposeParser construction and file loading', () => {
         );
     });
 
+    it('wraps non-Error YAML loader failures using the parse error code', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+        yamlLoadMock.mockImplementationOnce(() => {
+            throw 'yaml parse failed' as unknown as Error;
+        });
+
+        await expect(parser.getDockerComposeFile(filePath)).rejects.toMatchObject({
+            code: CODES.DOCKER_COMPOSE_FILE_PARSE_ERROR
+        });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getDockerComposeFile',
+            expect.objectContaining({ code: CODES.DOCKER_COMPOSE_FILE_PARSE_ERROR })
+        );
+    });
+
+    it('returns a structured interpolation error when the .env file cannot be read', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
+        readFileMock.mockResolvedValueOnce('services:\n  api:\n    image: example/api');
+        readFileMock.mockRejectedValueOnce(new Error('env file access failed'));
+
+        await expect(parser.getDockerComposeFile(filePath)).rejects.toMatchObject({
+            code: CODES.COMPOSE_INTERPOLATION_ERROR,
+            message: "Couldn't load or interpolate Docker Compose variables"
+        });
+    });
+
     it('interpolates Compose values from the environment before validation', async () => {
         const directory = await createTempDir();
         await writeEnvFile(directory, [
@@ -245,19 +294,19 @@ describe('DockerComposeParser value builders', () => {
         expect(parser.buildEnvironment(undefined)).toEqual({});
         expect(parser.buildEnvironment([
             'FEATURE',
+            'COMPOSE_TEST_MISSING_ENV',
+            'COMPOSE_TEST_UNSET_ENV_EXPECTED_ABSENT',
             'MODE=test',
-            'TOKEN=part=two'
+            'TOKEN=part=two',
+            'EMPTY='
         ])).toEqual({
             FEATURE: 'enabled',
+            COMPOSE_TEST_MISSING_ENV: '',
+            COMPOSE_TEST_UNSET_ENV_EXPECTED_ABSENT: '',
             MODE: 'test',
-            TOKEN: 'part=two'
+            TOKEN: 'part=two',
+            EMPTY: ''
         });
-        expect(() => parser.buildEnvironment(['COMPOSE_TEST_MISSING_ENV'])).toThrow(
-            expect.objectContaining({ code: CODES.EMPTY_ENVIRONMENT_VARIABLE })
-        );
-        expect(() => parser.buildEnvironment(['EMPTY='])).toThrow(
-            expect.objectContaining({ code: CODES.EMPTY_ENVIRONMENT_VARIABLE })
-        );
 
         const environment: Record<string, ComposeYamlScalar> = {
             MODE: 'test',
@@ -325,8 +374,20 @@ describe('DockerComposeParser value builders', () => {
             { type: 'bind', target: '/data', source: './data' },
             { type: 'volume', target: '/cache' },
             './logs:/var/log',
-            '/scratch'
-        ])).toEqual(['./data:/data:rw', './logs:/var/log', '/scratch:/scratch:rw']);
+            '/scratch',
+            'cache:/cache',
+            '../shared:/shared:ro',
+            '/host/data:/host-data:ro',
+            { type: 'bind', target: '/readonly', source: '/var/data', read_only: true }
+        ])).toEqual([
+            `${resolve(process.cwd(), 'data')}:/data:rw`,
+            `${resolve(process.cwd(), 'logs')}:/var/log`,
+            '/scratch:/scratch:rw',
+            'cache:/cache',
+            `${resolve(process.cwd(), '../shared')}:/shared:ro`,
+            '/host/data:/host-data:ro',
+            '/var/data:/readonly:ro'
+        ]);
     });
 });
 
@@ -357,7 +418,7 @@ describe('DockerComposeParser environment conversion', () => {
                     command: ['node', 'server.js'],
                     portsMapping: ['8080:80', '8443:443'],
                     exposePorts: ['80', '443'],
-                    volumes: ['./data:/data', '/cache:/cache:rw']
+                    volumes: [`${resolve(process.cwd(), 'data')}:/data`, '/cache:/cache:rw']
                 },
                 {
                     name: 'worker',
