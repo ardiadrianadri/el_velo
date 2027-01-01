@@ -170,19 +170,26 @@ describe('DockerComposeParser construction and file loading', () => {
         );
     });
 
-    it('returns a structured interpolation error when the .env file cannot be read', async () => {
+    it('falls back to the process environment when the .env file cannot be read', async () => {
         const directory = await createTempDir();
         const filePath = await writeComposeFile(directory, {
-            services: { api: { image: 'example/api' } }
+            services: { api: { image: 'example/${COMPOSE_ENV_FALLBACK_TEST}' } }
         });
-        const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
-        readFileMock.mockResolvedValueOnce('services:\n  api:\n    image: example/api');
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+        vi.stubEnv('COMPOSE_ENV_FALLBACK_TEST', 'from-process');
+        readFileMock.mockResolvedValueOnce('services:\n  api:\n    image: example/${COMPOSE_ENV_FALLBACK_TEST}');
         readFileMock.mockRejectedValueOnce(new Error('env file access failed'));
 
-        await expect(parser.getDockerComposeFile(filePath)).rejects.toMatchObject({
-            code: CODES.COMPOSE_INTERPOLATION_ERROR,
-            message: "Couldn't load or interpolate Docker Compose variables"
+        await expect(parser.getDockerComposeFile(filePath)).resolves.toMatchObject({
+            services: { api: { image: 'example/from-process' } }
         });
+        expect(logger.warn).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getInterpolationEnvironment',
+            expect.stringContaining("Couldn't read .env file"),
+            CODES.ENV_FILE_NOT_FOUND
+        );
     });
 
     it('interpolates Compose values from the environment before validation', async () => {
@@ -288,18 +295,18 @@ describe('DockerComposeParser construction and file loading', () => {
 describe('DockerComposeParser value builders', () => {
     const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
 
-    it('builds environment variables from arrays, objects and absent values', () => {
+    it('builds environment variables from arrays, objects and absent values', async () => {
         vi.stubEnv('FEATURE', 'enabled');
         vi.stubEnv('COMPOSE_TEST_MISSING_ENV', '');
-        expect(parser.buildEnvironment(undefined)).toEqual({});
-        expect(parser.buildEnvironment([
+        await expect(parser.buildEnvironment(undefined)).resolves.toEqual({});
+        await expect(parser.buildEnvironment([
             'FEATURE',
             'COMPOSE_TEST_MISSING_ENV',
             'COMPOSE_TEST_UNSET_ENV_EXPECTED_ABSENT',
             'MODE=test',
             'TOKEN=part=two',
             'EMPTY='
-        ])).toEqual({
+        ])).resolves.toEqual({
             FEATURE: 'enabled',
             COMPOSE_TEST_MISSING_ENV: '',
             COMPOSE_TEST_UNSET_ENV_EXPECTED_ABSENT: '',
@@ -314,7 +321,7 @@ describe('DockerComposeParser value builders', () => {
             ENABLED: true,
             OPTIONAL: null
         };
-        expect(parser.buildEnvironment(environment)).toBe(environment);
+        await expect(parser.buildEnvironment(environment)).resolves.toBe(environment);
     });
 
     it('builds commands from strings, arrays and absent values', () => {
@@ -348,9 +355,11 @@ describe('DockerComposeParser value builders', () => {
     it('builds published port mappings and rejects entries without a published port', () => {
         expect(parser.buildPortsMapping(undefined)).toEqual([]);
         expect(parser.buildPortsMapping([
-            { target: 80, published: 8080 },
-            '9000:90'
-        ])).toEqual(['8080:80', '9000:90']);
+            { target: 80, published: 8080, host_ip: '0.0.0.0', protocol: 'tcp' },
+            '9000:90',
+            '9001:91/tcp',
+            '0.0.0.0:9002:92'
+        ])).toEqual(['8080:80', '9000:90', '9001:91', '9002:92']);
 
         expect(() => parser.buildPortsMapping([{ target: 443 }])).toThrow(
             expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
@@ -359,6 +368,24 @@ describe('DockerComposeParser value builders', () => {
             expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
         );
         expect(() => parser.buildPortsMapping([53])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping([{ target: 80, published: 8080, protocol: 'udp' }])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping([{ target: 80, published: 8080, protocol: 'sctp' }])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping([{ target: 80, published: 8080, host_ip: '127.0.0.1' }])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping(['8080:80/udp'])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping(['8080:80/sctp'])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping(['127.0.0.1:8080:80'])).toThrow(
             expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
         );
     });
@@ -374,7 +401,7 @@ describe('DockerComposeParser value builders', () => {
             { type: 'bind', target: '/data', source: './data' },
             { type: 'volume', target: '/cache' },
             './logs:/var/log',
-            '/scratch',
+            '/scratch:/scratch:rw',
             'cache:/cache',
             '../shared:/shared:ro',
             '/host/data:/host-data:ro',
@@ -388,11 +415,15 @@ describe('DockerComposeParser value builders', () => {
             '/host/data:/host-data:ro',
             '/var/data:/readonly:ro'
         ]);
+
+        expect(() => parser.buildVolumesMapping(['/scratch'])).toThrow(
+            expect.objectContaining({ code: CODES.VOLUME_CONFIGURATION_INFERRED })
+        );
     });
 });
 
 describe('DockerComposeParser environment conversion', () => {
-    it('converts services and selects the first service as the entrypoint', () => {
+    it('converts services and selects the first service as the entrypoint', async () => {
         const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
         const compose: DockerComposeFile = {
             services: {
@@ -408,7 +439,7 @@ describe('DockerComposeParser environment conversion', () => {
             }
         };
 
-        expect(parser.dockerComposeToEnvironment(compose)).toMatchObject({
+        await expect(parser.dockerComposeToEnvironment(compose)).resolves.toMatchObject({
             entrypoint: 'api',
             services: [
                 {
@@ -433,11 +464,11 @@ describe('DockerComposeParser environment conversion', () => {
         });
     });
 
-    it('rejects a Compose file that has no services to run', () => {
+    it('rejects a Compose file that has no services to run', async () => {
         const logger = makeLogger();
         const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
 
-        expect(() => parser.dockerComposeToEnvironment({ services: {} })).toThrow(
+        await expect(parser.dockerComposeToEnvironment({ services: {} })).rejects.toMatchObject(
             expect.objectContaining({ code: CODES.NO_SERVICE_DEFINED })
         );
         expect(logger.error).toHaveBeenCalledWith(
@@ -457,7 +488,7 @@ describe('DockerComposeParser environment conversion', () => {
                     command: 'node server.js',
                     ports: ['8080:80'],
                     expose: [80],
-                    volumes: ['/tmp/data']
+                    volumes: ['/tmp/data:/tmp/data:rw']
                 }
             }
         });

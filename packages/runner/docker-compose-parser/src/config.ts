@@ -41,6 +41,14 @@ export const CODES: Record<string, Code> = {
     VOLUME_CONFIGURATION_INFERRED: {
         id: '6009',
         description: 'The parser inferred a volume configuration because the Docker compose file is not clear about it.'
+    },
+    ENV_FILE_NOT_FOUND: {
+        id: '6010',
+        description: 'The parser couldn\'t find the env_file specified in the Docker compose file.'
+    },
+    UNKNOWN_ERROR: {
+        id: '6999',
+        description: 'An unknown error occurred.',
     }
 };
 
