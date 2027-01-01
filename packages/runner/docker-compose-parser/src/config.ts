@@ -25,6 +25,10 @@ export const CODES: Record<string, Code> = {
     NO_SERVICE_DEFINED: {
         id: '6005',
         description: 'The parser couldn\'t define a valid service from the Docker compose file'
+    },
+    WRONG_MAPPING_PORTS_CONFIGURATION: {
+        id: '6006',
+        description: 'The parser couldn\'t define a valid mapping ports configuration from the Docker compose file'
     }
 };
 

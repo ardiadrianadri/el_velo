@@ -40,6 +40,7 @@ import { DockerComposeParser } from '../src/docker-compose-parser.js';
 
 afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     await cleanupTempDirs();
 });
 
@@ -176,14 +177,17 @@ describe('DockerComposeParser value builders', () => {
     const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
 
     it('builds environment variables from arrays, objects and absent values', () => {
+        vi.stubEnv('FEATURE', 'enabled');
         expect(parser.buildEnvironment(undefined)).toEqual({});
         expect(parser.buildEnvironment([
             'FEATURE',
+            'MISSING',
             'MODE=test',
             'TOKEN=part=two',
             'EMPTY='
         ])).toEqual({
-            FEATURE: 'FEATURE',
+            FEATURE: 'enabled',
+            MISSING: '',
             MODE: 'test',
             TOKEN: 'part=two',
             EMPTY: ''
@@ -208,15 +212,40 @@ describe('DockerComposeParser value builders', () => {
         expect(parser.buildCommand(command)).toBe(command);
     });
 
-    it('builds port mappings for published, implicit and string ports', () => {
+    it('preserves shell-style quoting and escaping without evaluating shell syntax', () => {
+        expect(parser.buildCommand('node --message="hello world"')).toEqual([
+            'node',
+            '--message=hello world'
+        ]);
+        expect(parser.buildCommand(String.raw`node escaped\ whitespace "" ''`)).toEqual([
+            'node',
+            'escaped whitespace',
+            '',
+            ''
+        ]);
+        expect(parser.buildCommand(String.raw`sh -c 'printf "%s" "$HOME"'`)).toEqual([
+            'sh',
+            '-c',
+            'printf "%s" "$HOME"'
+        ]);
+    });
+
+    it('builds published port mappings and rejects entries without a published port', () => {
         expect(parser.buildPortsMapping(undefined)).toEqual([]);
         expect(parser.buildPortsMapping([
             { target: 80, published: 8080 },
-            { target: 443 },
-            '9000:90',
-            '3000',
-            53
-        ])).toEqual(['8080:80', '443:443', '9000:90', '3000:3000', '53:53']);
+            '9000:90'
+        ])).toEqual(['8080:80', '9000:90']);
+
+        expect(() => parser.buildPortsMapping([{ target: 443 }])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping(['3000'])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+        expect(() => parser.buildPortsMapping([53])).toThrow(
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
     });
 
     it('converts exposed ports to strings', () => {
@@ -227,11 +256,11 @@ describe('DockerComposeParser value builders', () => {
     it('builds volume mappings for mount objects and string declarations', () => {
         expect(parser.buildVolumesMapping(undefined)).toEqual([]);
         expect(parser.buildVolumesMapping([
-            { target: '/data', source: './data' },
-            { target: '/cache' },
+            { type: 'bind', target: '/data', source: './data' },
+            { type: 'volume', target: '/cache' },
             './logs:/var/log',
             '/scratch'
-        ])).toEqual(['./data:/data', '/cache:/cache', './logs:/var/log', '/scratch:/scratch']);
+        ])).toEqual(['./data:/data', './logs:/var/log', '/scratch:/scratch']);
     });
 });
 
@@ -246,7 +275,7 @@ describe('DockerComposeParser environment conversion', () => {
                     command: ['node', 'server.js'],
                     ports: ['8080:80', { target: 443, published: 8443 }],
                     expose: [80, '443'],
-                    volumes: ['./data:/data', { target: '/cache' }]
+                    volumes: ['./data:/data', { type: 'bind', target: '/cache' }]
                 },
                 worker: { image: 'example/worker' }
             }
@@ -297,9 +326,9 @@ describe('DockerComposeParser environment conversion', () => {
             services: {
                 api: {
                     image: 'example/api',
-                    environment: ['FEATURE', 'MODE=test'],
+                    environment: ['FEATURE=test', 'MODE=test'],
                     command: 'node server.js',
-                    ports: [8080],
+                    ports: ['8080:80'],
                     expose: [80],
                     volumes: ['/tmp/data']
                 }
@@ -313,9 +342,9 @@ describe('DockerComposeParser environment conversion', () => {
             services: [{
                 name: 'api',
                 image: 'example/api',
-                environment: { FEATURE: 'FEATURE', MODE: 'test' },
+                environment: { FEATURE: 'test', MODE: 'test' },
                 command: ['node', 'server.js'],
-                portsMapping: ['8080:8080'],
+                portsMapping: ['8080:80'],
                 exposePorts: ['80'],
                 volumes: ['/tmp/data:/tmp/data']
             }]

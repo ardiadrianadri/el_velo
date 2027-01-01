@@ -1,7 +1,9 @@
 import {
+    DockerComposeMountType,
     Logger,
     PathValidation,
-    VeloError
+    VeloError,
+    parseCommandWords
 } from '@el_velo/common';
 
 import { DockerEnvironment } from '@el_velo/docker-orchestator';
@@ -24,6 +26,7 @@ import {
     CODES,
     dockerComposeSchema
 } from './config.js';
+
 
 export class DockerComposeParser {
 
@@ -124,7 +127,7 @@ export class DockerComposeParser {
                     val = value.slice(separatorIndex + 1);
                 } else {
                     key = value;
-                    val = value;
+                    val = process.env[value] ?? '';
                 }
                 return {
                     ...acc,
@@ -143,7 +146,7 @@ export class DockerComposeParser {
 
         return Array.isArray(command)
             ? command
-            : command.split(' ');
+            : parseCommandWords(command);
     }
 
     public buildPortsMapping (ports: (string | number | DockerComposePort)[] | undefined): string[] {
@@ -155,11 +158,21 @@ export class DockerComposeParser {
 
 
         return ports.map(port => {
-            return typeof(port) === 'object'
-                ? `${port.published ?? port.target}:${port.target}`
-                : typeof(port) === 'string' && port.includes(':')
-                    ? port
-                    : `${port}:${port}`;
+            if (typeof(port)==='object') {
+                if (!port.published) {
+                    const error = new VeloError(CODES.WRONG_MAPPING_PORTS_CONFIGURATION, `The port mapping configuration is invalid. There is no published port defined for: ${JSON.stringify(port)}`);
+                    this.logger.error(DockerComposeParser.name, mehtodName, error);
+                    throw error;
+                }
+
+                return `${port.published}:${port.target}`;
+            } else if (typeof(port) === 'string' && port.includes(':')) {
+                return port;
+            } else {
+                const error = new VeloError(CODES.WRONG_MAPPING_PORTS_CONFIGURATION, `The port mapping configuration is invalid. There is no published port defined for: ${JSON.stringify(port)}`);
+                this.logger.error(DockerComposeParser.name, mehtodName, error);
+                throw error;
+            }
         });
     }
 
@@ -183,12 +196,20 @@ export class DockerComposeParser {
         }
 
         return volumes.map(volume => {
-            return typeof(volume) === 'object'
-                ? `${volume.source ?? volume.target}:${volume.target}`
-                : volume.includes(':')
-                    ? volume
-                    : `${volume}:${volume}`;
-        });
+            if (typeof(volume) === 'object') {
+                if (volume.type !== DockerComposeMountType.Bind) {
+                    return null;
+                }
+
+                return `${volume.source ?? volume.target}:${volume.target}`;
+            } else {
+                if (volume.includes(':')) {
+                    return volume;
+                }
+
+                return `${volume}:${volume}`;
+            }
+        }).filter(volume => volume !== null);
     }
 
     public dockerComposeToEnvironment(compose: DockerComposeFile): Environment {
