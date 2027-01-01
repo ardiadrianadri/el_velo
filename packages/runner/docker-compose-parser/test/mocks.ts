@@ -22,11 +22,13 @@ const temporaryDirectories: string[] = [];
 export function makeLogger(): {
     debug: ReturnType<typeof vi.fn>;
     info: ReturnType<typeof vi.fn>;
+    warn: ReturnType<typeof vi.fn>;
     error: ReturnType<typeof vi.fn>;
 } {
     return {
         debug: vi.fn(),
         info: vi.fn(),
+        warn: vi.fn(),
         error: vi.fn()
     };
 }
@@ -43,6 +45,10 @@ export async function writeComposeFile(directory: string, content: object | stri
 
     await writeFile(filePath, fileContent, 'utf-8');
     return filePath;
+}
+
+export async function writeEnvFile(directory: string, content: string): Promise<void> {
+    await writeFile(join(directory, '.env'), content, 'utf-8');
 }
 
 export function parserPath(filePath: string): string {

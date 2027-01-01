@@ -17,7 +17,8 @@ import type {
     Service
 } from '@el_velo/common';
 
-import { resolve } from 'node:path';
+import { parse as parseDotEnv } from 'dotenv';
+import { dirname, join, resolve } from 'node:path';
 import { readFile } from 'fs/promises';
 import { load } from 'js-yaml';
 import { Validator } from '@cfworker/json-schema';
@@ -26,6 +27,11 @@ import {
     CODES,
     dockerComposeSchema
 } from './config.js';
+import {
+    ComposeInterpolationError,
+    type ComposeInterpolationEnvironment,
+    interpolateComposeValues
+} from './compose-interpolation.js';
 
 
 export class DockerComposeParser {
@@ -50,6 +56,24 @@ export class DockerComposeParser {
         catch {
             return false;
         }
+    }
+
+    private async getInterpolationEnvironment(composeFilePath: string): Promise<ComposeInterpolationEnvironment> {
+        let envFileValues: Record<string, string> = {};
+
+        try {
+            const envFileContent = await readFile(join(dirname(composeFilePath), '.env'), 'utf-8');
+            envFileValues = parseDotEnv(envFileContent);
+        } catch (error: unknown) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                throw error;
+            }
+        }
+
+        return {
+            ...envFileValues,
+            ...process.env
+        };
     }
 
     public async getDockerComposeFile(path: string): Promise<DockerComposeFile> {
@@ -97,6 +121,18 @@ export class DockerComposeParser {
             throw error;
         }
 
+        try {
+            const interpolationEnvironment = await this.getInterpolationEnvironment(path);
+            dockerCompose = interpolateComposeValues(dockerCompose, interpolationEnvironment);
+        } catch (e: unknown) {
+            const message = e instanceof ComposeInterpolationError
+                ? e.message
+                : 'Couldn\'t load or interpolate Docker Compose variables';
+            const error = new VeloError(CODES.COMPOSE_INTERPOLATION_ERROR, message);
+            this.logger.error(DockerComposeParser.name, methodName, error);
+            throw error;
+        }
+
         const validator = new Validator(dockerComposeSchema);
         const dockerCompseValidation = validator.validate(dockerCompose);
 
@@ -129,6 +165,13 @@ export class DockerComposeParser {
                     key = value;
                     val = process.env[value] ?? '';
                 }
+
+                if (!val) {
+                    const error = new VeloError(CODES.EMPTY_ENVIRONMENT_VARIABLE, `The environment variable ${key} is empty`);
+                    this.logger.error(DockerComposeParser.name, methodName, error);
+                    throw error;
+                }
+
                 return {
                     ...acc,
                     [key]: val
@@ -201,13 +244,16 @@ export class DockerComposeParser {
                     return null;
                 }
 
-                return `${volume.source ?? volume.target}:${volume.target}`;
+                return `${volume.source ?? volume.target}:${volume.target}:${volume.read_only ? 'ro' : 'rw'}`;
             } else {
                 if (volume.includes(':')) {
                     return volume;
+                } else {
+                    const error = new VeloError(CODES.VOLUME_CONFIGURATION_INFERRED, 'There is not container path or read/write permission defined for the volume. The volume will be mounted with the same path and read/write permissions');
+                    this.logger.warn(DockerComposeParser.name, methodName, error.message, error.code);
+                    return `${volume}:${volume}:rw`;
                 }
 
-                return `${volume}:${volume}`;
             }
         }).filter(volume => volume !== null);
     }

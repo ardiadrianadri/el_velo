@@ -33,6 +33,7 @@ import {
     makeLogger,
     parserPath,
     rejectPathValidation,
+    writeEnvFile,
     writeComposeFile
 } from './mocks.js';
 import { CODES } from '../src/config.js';
@@ -135,6 +136,68 @@ describe('DockerComposeParser construction and file loading', () => {
         );
     });
 
+    it('interpolates Compose values from the environment before validation', async () => {
+        const directory = await createTempDir();
+        await writeEnvFile(directory, [
+            'COMPOSE_INTERPOLATION_TAG_TEST=file-tag',
+            'COMPOSE_INTERPOLATION_COMMAND_TEST=worker',
+            'COMPOSE_INTERPOLATION_TOKEN_TEST=from-file'
+        ].join('\n'));
+        const filePath = await writeComposeFile(directory, {
+            services: {
+                api: {
+                    image: 'repo/app:${COMPOSE_INTERPOLATION_TAG_TEST}',
+                    command: '${COMPOSE_INTERPOLATION_COMMAND_TEST:-node} --message="${COMPOSE_INTERPOLATION_MESSAGE_TEST:-hello world}"',
+                    environment: {
+                        TOKEN: '${COMPOSE_INTERPOLATION_TOKEN_TEST}',
+                        FALLBACK: '${COMPOSE_INTERPOLATION_MISSING_TEST:-fallback}',
+                        LITERAL: '$${COMPOSE_INTERPOLATION_TOKEN_TEST}'
+                    }
+                }
+            }
+        });
+        vi.stubEnv('COMPOSE_INTERPOLATION_TAG_TEST', 'host-tag');
+        const parser = new DockerComposeParser('compose.yaml', asLogger(makeLogger()));
+
+        await expect(parser.getDockerComposeFile(filePath)).resolves.toMatchObject({
+            services: {
+                api: {
+                    image: 'repo/app:host-tag',
+                    command: 'worker --message="hello world"',
+                    environment: {
+                        TOKEN: 'from-file',
+                        FALLBACK: 'fallback',
+                        LITERAL: '${COMPOSE_INTERPOLATION_TOKEN_TEST}'
+                    }
+                }
+            }
+        });
+    });
+
+    it('returns a structured error when a required interpolation variable is unavailable', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: {
+                api: {
+                    image: 'repo/app:${COMPOSE_REQUIRED_TEST:?Set COMPOSE_REQUIRED_TEST}'
+                }
+            }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+        vi.stubEnv('COMPOSE_REQUIRED_TEST', '');
+
+        await expect(parser.getDockerComposeFile(filePath)).rejects.toMatchObject({
+            code: CODES.COMPOSE_INTERPOLATION_ERROR,
+            message: "Required Compose variable 'COMPOSE_REQUIRED_TEST' is unset or empty: Set COMPOSE_REQUIRED_TEST"
+        });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getDockerComposeFile',
+            expect.objectContaining({ code: CODES.COMPOSE_INTERPOLATION_ERROR })
+        );
+    });
+
     it('reports read failures using the file access error code', async () => {
         const directory = await createTempDir();
         const filePath = await writeComposeFile(directory, {
@@ -178,20 +241,23 @@ describe('DockerComposeParser value builders', () => {
 
     it('builds environment variables from arrays, objects and absent values', () => {
         vi.stubEnv('FEATURE', 'enabled');
+        vi.stubEnv('COMPOSE_TEST_MISSING_ENV', '');
         expect(parser.buildEnvironment(undefined)).toEqual({});
         expect(parser.buildEnvironment([
             'FEATURE',
-            'MISSING',
             'MODE=test',
-            'TOKEN=part=two',
-            'EMPTY='
+            'TOKEN=part=two'
         ])).toEqual({
             FEATURE: 'enabled',
-            MISSING: '',
             MODE: 'test',
-            TOKEN: 'part=two',
-            EMPTY: ''
+            TOKEN: 'part=two'
         });
+        expect(() => parser.buildEnvironment(['COMPOSE_TEST_MISSING_ENV'])).toThrow(
+            expect.objectContaining({ code: CODES.EMPTY_ENVIRONMENT_VARIABLE })
+        );
+        expect(() => parser.buildEnvironment(['EMPTY='])).toThrow(
+            expect.objectContaining({ code: CODES.EMPTY_ENVIRONMENT_VARIABLE })
+        );
 
         const environment: Record<string, ComposeYamlScalar> = {
             MODE: 'test',
@@ -260,7 +326,7 @@ describe('DockerComposeParser value builders', () => {
             { type: 'volume', target: '/cache' },
             './logs:/var/log',
             '/scratch'
-        ])).toEqual(['./data:/data', './logs:/var/log', '/scratch:/scratch']);
+        ])).toEqual(['./data:/data:rw', './logs:/var/log', '/scratch:/scratch:rw']);
     });
 });
 
@@ -291,7 +357,7 @@ describe('DockerComposeParser environment conversion', () => {
                     command: ['node', 'server.js'],
                     portsMapping: ['8080:80', '8443:443'],
                     exposePorts: ['80', '443'],
-                    volumes: ['./data:/data', '/cache:/cache']
+                    volumes: ['./data:/data', '/cache:/cache:rw']
                 },
                 {
                     name: 'worker',
@@ -346,7 +412,7 @@ describe('DockerComposeParser environment conversion', () => {
                 command: ['node', 'server.js'],
                 portsMapping: ['8080:80'],
                 exposePorts: ['80'],
-                volumes: ['/tmp/data:/tmp/data']
+                volumes: ['/tmp/data:/tmp/data:rw']
             }]
         });
         expect(logger.info).toHaveBeenCalledWith(

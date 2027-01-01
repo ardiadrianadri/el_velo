@@ -29,6 +29,18 @@ export const CODES: Record<string, Code> = {
     WRONG_MAPPING_PORTS_CONFIGURATION: {
         id: '6006',
         description: 'The parser couldn\'t define a valid mapping ports configuration from the Docker compose file'
+    },
+    COMPOSE_INTERPOLATION_ERROR: {
+        id: '6007',
+        description: 'A required Docker Compose interpolation variable is unavailable.'
+    },
+    EMPTY_ENVIRONMENT_VARIABLE: {
+        id: '6008',
+        description: 'A Docker Compose environment variable is empty.'
+    },
+    VOLUME_CONFIGURATION_INFERRED: {
+        id: '6009',
+        description: 'The parser inferred a volume configuration because the Docker compose file is not clear about it.'
     }
 };
 
