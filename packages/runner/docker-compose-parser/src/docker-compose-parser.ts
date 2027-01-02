@@ -230,6 +230,8 @@ export class DockerComposeParser {
             envFilesArray.push(envFiles);
         }
 
+        let interpolationEnvironmentPromise: Promise<ComposeInterpolationEnvironment> | undefined;
+
         return envFilesArray.reduce(async (accPromise: Promise<Record<string, string>>, envFileEntry) => {
             const acc = await accPromise;
             const envFile: DockerComposeEnvFile = typeof envFileEntry === 'string'
@@ -253,9 +255,20 @@ export class DockerComposeParser {
                 const envFileContent = await readFile(resolvedEnvFilePath, 'utf-8');
                 const parsedEnvFile = envFile.format === 'raw'
                     ? parseRawEnvFile(envFileContent)
-                    : parseDotEnv(envFileContent);
+                    : interpolateComposeValues(
+                        parseDotEnv(envFileContent),
+                        await (interpolationEnvironmentPromise ??= this.getInterpolationEnvironment(
+                            dirname(this.fullDockerComposeFilePath)
+                        ))
+                    );
                 return { ...acc, ...parsedEnvFile };
             } catch (error: unknown) {
+                if (error instanceof ComposeInterpolationError) {
+                    const veloError = new VeloError(CODES.COMPOSE_INTERPOLATION_ERROR, error.message);
+                    this.logger.error(DockerComposeParser.name, methodName, veloError);
+                    throw veloError;
+                }
+
                 if (
                     envFile.required === false
                     && error instanceof Error

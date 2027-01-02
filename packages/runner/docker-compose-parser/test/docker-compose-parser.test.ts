@@ -449,6 +449,66 @@ describe('DockerComposeParser value builders', () => {
             });
     });
 
+    it('interpolates default env_files while leaving raw env_files unchanged', async () => {
+        const directory = await createTempDir();
+        const composePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        await writeEnvFile(directory, 'COMPOSE_ENV_FILE_PROJECT_TOKEN=project-value');
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(resolve(directory, 'default.env'), [
+            'TOKEN=${COMPOSE_ENV_FILE_HOST_TOKEN}',
+            'DEFAULT=${COMPOSE_ENV_FILE_MISSING_TOKEN:-fallback-value}',
+            'ESCAPED=$$COMPOSE_ENV_FILE_HOST_TOKEN',
+            'PROJECT=${COMPOSE_ENV_FILE_PROJECT_TOKEN}'
+        ].join('\n'), 'utf-8');
+        await writeFile(resolve(directory, 'raw.env'), [
+            'RAW_TOKEN=${COMPOSE_ENV_FILE_HOST_TOKEN}',
+            'RAW_DEFAULT=${COMPOSE_ENV_FILE_MISSING_TOKEN:-fallback-value}',
+            'RAW_ESCAPED=$$COMPOSE_ENV_FILE_HOST_TOKEN',
+            'RAW_PROJECT=${COMPOSE_ENV_FILE_PROJECT_TOKEN}'
+        ].join('\n'), 'utf-8');
+        vi.stubEnv('COMPOSE_ENV_FILE_HOST_TOKEN', 'host-value');
+        vi.stubEnv('COMPOSE_ENV_FILE_MISSING_TOKEN', '');
+        const parser = new DockerComposeParser(composePath, asLogger(makeLogger()));
+
+        await expect(parser.getEnvironmentVariablesFromEnvFiles([
+            { path: 'default.env' },
+            { path: 'raw.env', format: 'raw' }
+        ])).resolves.toEqual({
+            TOKEN: 'host-value',
+            DEFAULT: 'fallback-value',
+            ESCAPED: '$COMPOSE_ENV_FILE_HOST_TOKEN',
+            PROJECT: 'project-value',
+            RAW_TOKEN: '${COMPOSE_ENV_FILE_HOST_TOKEN}',
+            RAW_DEFAULT: '${COMPOSE_ENV_FILE_MISSING_TOKEN:-fallback-value}',
+            RAW_ESCAPED: '$$COMPOSE_ENV_FILE_HOST_TOKEN',
+            RAW_PROJECT: '${COMPOSE_ENV_FILE_PROJECT_TOKEN}'
+        });
+    });
+
+    it('returns a structured interpolation error for a required env_file variable', async () => {
+        const directory = await createTempDir();
+        const composePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(resolve(directory, 'required.env'), 'TOKEN=${COMPOSE_ENV_FILE_REQUIRED_TOKEN:?Set the token}', 'utf-8');
+        vi.stubEnv('COMPOSE_ENV_FILE_REQUIRED_TOKEN', '');
+        const logger = makeLogger();
+        const parser = new DockerComposeParser(composePath, asLogger(logger));
+
+        await expect(parser.getEnvironmentVariablesFromEnvFiles('required.env')).rejects.toMatchObject({
+            code: CODES.COMPOSE_INTERPOLATION_ERROR,
+            message: "Required Compose variable 'COMPOSE_ENV_FILE_REQUIRED_TOKEN' is unset or empty: Set the token"
+        });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getEnvironmentVariablesFromEnvFiles',
+            expect.objectContaining({ code: CODES.COMPOSE_INTERPOLATION_ERROR })
+        );
+    });
+
     it('rejects unsupported env_file formats with a structured error', async () => {
         const logger = makeLogger();
         const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
