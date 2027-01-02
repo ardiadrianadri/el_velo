@@ -3,7 +3,8 @@ import {
     Logger,
     PathValidation,
     VeloError,
-    parseCommandWords
+    parseCommandWords,
+    parseRawEnvFile
 } from '@el_velo/common';
 
 import { DockerEnvironment } from '@el_velo/docker-orchestator';
@@ -187,14 +188,14 @@ export class DockerComposeParser {
 
 
         return Object.entries(environment).reduce((acc, [key, value]) => {
-            if (value === null) {
+            if (value === null && interpolationEnvironment[key] !== undefined) {
                 this.logger.warn(DockerComposeParser.name, methodName, `The environment variable ${key} is empty`, CODES.EMPTY_ENVIRONMENT_VARIABLE);
                 return acc;
             }
 
             return {
                 ...acc,
-                [key]: value.toString()
+                [key]: value ? value.toString() : interpolationEnvironment[key]
             };
         }, {});
     }
@@ -207,40 +208,60 @@ export class DockerComposeParser {
             return {};
         }
 
-        let envFilesArray: string[] = [];
+        let envFilesArray: (string | DockerComposeEnvFile)[] = [];
 
         if (typeof envFiles === 'string') {
             envFilesArray.push(envFiles);
         } else if (Array.isArray(envFiles)) {
-            envFilesArray = envFiles.reduce((acc: string[], envFile: string | DockerComposeEnvFile) => {
-                if (typeof envFile === 'string') {
-                    acc.push(envFile);
-                } else if (envFile.path) {
-                    acc.push(envFile.path);
-                }
-
-                return acc;
-            }, []);
+            envFilesArray = envFiles;
         } else if (envFiles.path) {
-            envFilesArray.push(envFiles.path);
+            envFilesArray.push(envFiles);
         }
 
-        return envFilesArray.reduce(async (accPromise: Promise<Record<string, string>>, envFilePath: string) => {
+        return envFilesArray.reduce(async (accPromise: Promise<Record<string, string>>, envFileEntry) => {
             const acc = await accPromise;
-            const resolvedEnvFilePath = resolve(dirname(this.fullDockerComposeFilePath), envFilePath);
+            const envFile: DockerComposeEnvFile = typeof envFileEntry === 'string'
+                ? { path: envFileEntry }
+                : envFileEntry;
+            if (!envFile.path) {
+                return acc;
+            }
+
+            if (envFile.format !== undefined && envFile.format !== 'raw') {
+                const error = new VeloError(
+                    CODES.ENV_FILE_FORMAT_NOT_SUPPORTED,
+                    `Unsupported env_file format '${envFile.format}' for ${envFile.path}`
+                );
+                this.logger.error(DockerComposeParser.name, methodName, error);
+                throw error;
+            }
+
+            const resolvedEnvFilePath = resolve(dirname(this.fullDockerComposeFilePath), envFile.path);
             try {
                 const envFileContent = await readFile(resolvedEnvFilePath, 'utf-8');
-                const parsedEnvFile = parseDotEnv(envFileContent);
+                const parsedEnvFile = envFile.format === 'raw'
+                    ? parseRawEnvFile(envFileContent)
+                    : parseDotEnv(envFileContent);
                 return { ...acc, ...parsedEnvFile };
             } catch (error: unknown) {
+                if (
+                    envFile.required === false
+                    && error instanceof Error
+                    && 'code' in error
+                    && error.code === 'ENOENT'
+                ) {
+                    return acc;
+                }
+
                 let errorMessage = `Couldn't read env file at ${resolvedEnvFilePath}`;
                 if (error instanceof Error) {
                     errorMessage = `${errorMessage}: ${error.message}`;
                 }
-                this.logger.warn(DockerComposeParser.name, methodName, errorMessage, CODES.ENV_FILE_NOT_FOUND);
-                return acc;
+                const veloError = new VeloError(CODES.ENV_FILE_NOT_FOUND, errorMessage);
+                this.logger.error(DockerComposeParser.name, methodName, veloError);
+                throw veloError;
             }
-        },Promise.resolve({}));
+        }, Promise.resolve({}));
     }
 
 

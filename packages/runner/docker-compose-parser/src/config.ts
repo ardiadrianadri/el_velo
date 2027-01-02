@@ -53,6 +53,10 @@ export const CODES: Record<string, Code> = {
     ENV_VARIABLE_NOT_FOUND: {
         id: '6011',
         description: 'A required Docker Compose environment variable is not found.'
+    },
+    ENV_FILE_FORMAT_NOT_SUPPORTED: {
+        id: '6012',
+        description: 'The Docker Compose env_file format is not supported.'
     }
 };
 

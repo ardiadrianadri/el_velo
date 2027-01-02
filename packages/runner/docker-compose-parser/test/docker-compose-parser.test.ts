@@ -343,6 +343,8 @@ describe('DockerComposeParser value builders', () => {
     it('builds environment variables from arrays, objects and absent values', async () => {
         vi.stubEnv('FEATURE', 'enabled');
         vi.stubEnv('COMPOSE_TEST_MISSING_ENV', '');
+        vi.stubEnv('OPTIONAL', 'set-in-process');
+        vi.stubEnv('COMPOSE_TEST_EMPTY_ENV', 'from-process');
         await expect(parser.buildEnvironment(undefined)).resolves.toEqual({});
         await expect(parser.buildEnvironment([
             'FEATURE',
@@ -363,12 +365,14 @@ describe('DockerComposeParser value builders', () => {
             MODE: 'test',
             RETRIES: 3,
             ENABLED: true,
-            OPTIONAL: null
+            OPTIONAL: null,
+            COMPOSE_TEST_EMPTY_ENV: ''
         };
         await expect(parser.buildEnvironment(environment, undefined)).resolves.toEqual({
             MODE: 'test',
             RETRIES: '3',
-            ENABLED: 'true'
+            ENABLED: 'true',
+            COMPOSE_TEST_EMPTY_ENV: 'from-process'
         });
         await expect(parser.buildEnvironment({ MODE: 'test' })).resolves.toEqual({ MODE: 'test' });
     });
@@ -404,7 +408,52 @@ describe('DockerComposeParser value builders', () => {
         });
     });
 
-    it('warns and continues when an env_file cannot be read', async () => {
+    it('preserves raw env_file values, including quotes and dollar expressions', async () => {
+        const directory = await createTempDir();
+        const composePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        const rawEnvPath = resolve(directory, 'raw.env');
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(rawEnvPath, [
+            '# comment',
+            '',
+            'QUOTED="hello world"',
+            'DOLLAR=${HOST_VALUE}',
+            'INLINE=left # remains in raw mode',
+            'EMPTY=',
+            'NO_EQUALS',
+            '=ignored'
+        ].join('\n'), 'utf-8');
+        const parser = new DockerComposeParser(composePath, asLogger(makeLogger()));
+
+        await expect(parser.getEnvironmentVariablesFromEnvFiles({ path: 'raw.env', format: 'raw' }))
+            .resolves.toEqual({
+                QUOTED: '"hello world"',
+                DOLLAR: '${HOST_VALUE}',
+                INLINE: 'left # remains in raw mode',
+                EMPTY: '',
+                NO_EQUALS: ''
+            });
+    });
+
+    it('rejects unsupported env_file formats with a structured error', async () => {
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+
+        await expect(parser.getEnvironmentVariablesFromEnvFiles({ path: 'vars.env', format: 'yaml' }))
+            .rejects.toMatchObject({
+                code: CODES.ENV_FILE_FORMAT_NOT_SUPPORTED,
+                message: "Unsupported env_file format 'yaml' for vars.env"
+            });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getEnvironmentVariablesFromEnvFiles',
+            expect.objectContaining({ code: CODES.ENV_FILE_FORMAT_NOT_SUPPORTED })
+        );
+    });
+
+    it('throws for unreadable required env_files and silently skips optional missing files', async () => {
         const directory = await createTempDir();
         const composePath = await writeComposeFile(directory, {
             services: { api: { image: 'example/api' } }
@@ -413,21 +462,46 @@ describe('DockerComposeParser value builders', () => {
         const parser = new DockerComposeParser(composePath, asLogger(logger));
 
         readFileMock.mockRejectedValueOnce(new Error('permission denied'));
-        await expect(parser.getEnvironmentVariablesFromEnvFiles('missing.env')).resolves.toEqual({});
-        expect(logger.warn).toHaveBeenCalledWith(
+        const requiredReadError = await parser.getEnvironmentVariablesFromEnvFiles({ path: 'missing.env' })
+            .then(() => undefined, (error: unknown) => error);
+        expect(requiredReadError).toMatchObject({ code: CODES.ENV_FILE_NOT_FOUND });
+        expect(requiredReadError).toBeInstanceOf(Error);
+        if (requiredReadError instanceof Error) {
+            expect(requiredReadError.message).toContain('permission denied');
+        }
+        expect(logger.error).toHaveBeenCalledWith(
             DockerComposeParser.name,
             'getEnvironmentVariablesFromEnvFiles',
-            expect.stringContaining('permission denied'),
-            CODES.ENV_FILE_NOT_FOUND
+            expect.objectContaining({ code: CODES.ENV_FILE_NOT_FOUND })
         );
 
-        readFileMock.mockRejectedValueOnce('read failed');
-        await expect(parser.getEnvironmentVariablesFromEnvFiles('another-missing.env')).resolves.toEqual({});
-        expect(logger.warn).toHaveBeenCalledWith(
+        logger.error.mockClear();
+        readFileMock.mockRejectedValueOnce(Object.assign(new Error('file not found'), { code: 'ENOENT' }));
+        await expect(parser.getEnvironmentVariablesFromEnvFiles({
+            path: 'optional.env',
+            required: false
+        })).resolves.toEqual({});
+        expect(logger.error).not.toHaveBeenCalled();
+
+        readFileMock.mockRejectedValueOnce(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
+        await expect(parser.getEnvironmentVariablesFromEnvFiles({
+            path: 'optional-but-not-readable.env',
+            required: false
+        })).rejects.toMatchObject({ code: CODES.ENV_FILE_NOT_FOUND });
+        expect(logger.error).toHaveBeenCalledWith(
             DockerComposeParser.name,
             'getEnvironmentVariablesFromEnvFiles',
-            expect.stringContaining("Couldn't read env file at"),
-            CODES.ENV_FILE_NOT_FOUND
+            expect.objectContaining({ code: CODES.ENV_FILE_NOT_FOUND })
+        );
+
+        logger.error.mockClear();
+        readFileMock.mockRejectedValueOnce('read failed');
+        await expect(parser.getEnvironmentVariablesFromEnvFiles('non-error-failure.env'))
+            .rejects.toMatchObject({ code: CODES.ENV_FILE_NOT_FOUND });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getEnvironmentVariablesFromEnvFiles',
+            expect.objectContaining({ code: CODES.ENV_FILE_NOT_FOUND })
         );
     });
 
@@ -631,13 +705,13 @@ describe('DockerComposeParser environment conversion', () => {
         const directory = await createTempDir();
         const envFilePath = resolve(directory, 'service.env');
         const { writeFile } = await import('node:fs/promises');
-        await writeFile(envFilePath, 'FEATURE=from-env-file\nDATABASE_URL=postgres://localhost/app', 'utf-8');
+        await writeFile(envFilePath, 'FEATURE=from-env-file\nDATABASE_URL="postgres://localhost/app"\nLITERAL=${HOST_VALUE}', 'utf-8');
         const filePath = await writeComposeFile(directory, {
             services: {
                 api: {
                     image: 'example/api',
                     environment: ['FEATURE=test', 'MODE=test'],
-                    env_file: 'service.env',
+                    env_file: { path: 'service.env', required: true, format: 'raw' },
                     command: 'node server.js',
                     ports: ['8080:80'],
                     expose: [80],
@@ -656,7 +730,8 @@ describe('DockerComposeParser environment conversion', () => {
                 environment: {
                     FEATURE: 'test',
                     MODE: 'test',
-                    DATABASE_URL: 'postgres://localhost/app'
+                    DATABASE_URL: '"postgres://localhost/app"',
+                    LITERAL: '${HOST_VALUE}'
                 },
                 command: ['node', 'server.js'],
                 portsMapping: ['8080:80'],

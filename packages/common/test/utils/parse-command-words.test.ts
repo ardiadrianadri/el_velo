@@ -26,6 +26,14 @@ describe('parseCommandWords', () => {
         ]);
     });
 
+    it('handles empty input and escaped LF and CRLF continuations', () => {
+        expect(parseCommandWords('')).toEqual([]);
+        expect(parseCommandWords('  \t\n')).toEqual([]);
+        expect(parseCommandWords('  leading\\\ncontinued')).toEqual(['leadingcontinued']);
+        expect(parseCommandWords('node\\\r\ncontinued')).toEqual(['nodecontinued']);
+        expect(parseCommandWords('"quoted\\\ncontinued"')).toEqual(['quotedcontinued']);
+    });
+
     it('keeps shell syntax as argument text without evaluating it', () => {
         expect(parseCommandWords(String.raw`sh -c 'printf "%s" "$HOME"; echo *.txt'`)).toEqual([
             'sh',
