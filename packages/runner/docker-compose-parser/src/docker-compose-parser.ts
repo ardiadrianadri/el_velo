@@ -10,6 +10,7 @@ import { DockerEnvironment } from '@el_velo/docker-orchestator';
 
 import type {
     ComposeYamlScalar,
+    DockerComposeEnvFile,
     DockerComposeFile,
     DockerComposeMount,
     DockerComposePort,
@@ -58,11 +59,11 @@ export class DockerComposeParser {
         }
     }
 
-    private async getInterpolationEnvironment(composeFilePath: string): Promise<ComposeInterpolationEnvironment> {
+    private async getInterpolationEnvironment(basePath: string): Promise<ComposeInterpolationEnvironment> {
         let envFileValues: Record<string, string> = {};
 
         try {
-            const envFileContent = await readFile(join(dirname(composeFilePath), '.env'), 'utf-8');
+            const envFileContent = await readFile(join(basePath, '.env'), 'utf-8');
             envFileValues = parseDotEnv(envFileContent);
         } catch (error: unknown) {
             let errorMessage = 'Couldn\'t read .env file';
@@ -128,7 +129,7 @@ export class DockerComposeParser {
         }
 
         try {
-            const interpolationEnvironment = await this.getInterpolationEnvironment(path);
+            const interpolationEnvironment = await this.getInterpolationEnvironment(dirname(path));
             dockerCompose = interpolateComposeValues(dockerCompose, interpolationEnvironment);
         } catch (e: unknown) {
             const message = e instanceof ComposeInterpolationError
@@ -151,17 +152,17 @@ export class DockerComposeParser {
         return dockerCompose;
     }
 
-    public async buildEnvironment(environment: Record<string, ComposeYamlScalar> | string[] | undefined): Promise<Record<string, ComposeYamlScalar>> {
-        const methodName = 'buildEnvironment';
-        this.logger.debug(DockerComposeParser.name, methodName, 'Building the environment variables');
+    private async getEnvironmentVariablesFromRecord(environment: Record<string, ComposeYamlScalar> | string[] | undefined): Promise<Record<string, string>> {
+        const methodName = 'getEnvironmentVariablesFromRecord';
+        this.logger.debug(DockerComposeParser.name, methodName, 'Building the environment variables from record');
         if (!environment) {
             return {};
         }
 
         const interpolationEnvironment = await this.getInterpolationEnvironment(process.cwd());
 
-        return Array.isArray(environment)
-            ? environment.reduce((acc, value) => {
+        if (Array.isArray(environment)) {
+            return environment.reduce((acc, value) => {
                 let key;
                 let val;
 
@@ -169,21 +170,93 @@ export class DockerComposeParser {
                 if (separatorIndex !== -1) {
                     key = value.slice(0, separatorIndex);
                     val = value.slice(separatorIndex + 1);
-                } else {
+                } else if (interpolationEnvironment[value] !== undefined) {
                     key = value;
-                    val = interpolationEnvironment[value] ?? '';
-                }
-
-                if (!val) {
-                    this.logger.warn(DockerComposeParser.name, methodName, `The environment variable ${key} is empty`, CODES.EMPTY_ENVIRONMENT_VARIABLE);
+                    val = interpolationEnvironment[value];
+                } else {
+                    this.logger.warn(DockerComposeParser.name, methodName, `The environment variable ${value} is not defined`, CODES.ENV_VARIABLE_NOT_FOUND);
+                    return acc;
                 }
 
                 return {
                     ...acc,
                     [key]: val
                 };
-            }, {})
-            : environment;
+            }, {});
+        }
+
+
+        return Object.entries(environment).reduce((acc, [key, value]) => {
+            if (value === null) {
+                this.logger.warn(DockerComposeParser.name, methodName, `The environment variable ${key} is empty`, CODES.EMPTY_ENVIRONMENT_VARIABLE);
+                return acc;
+            }
+
+            return {
+                ...acc,
+                [key]: value.toString()
+            };
+        }, {});
+    }
+
+    public async getEnvironmentVariablesFromEnvFiles (envFiles: string | DockerComposeEnvFile | (string | DockerComposeEnvFile)[] | undefined): Promise<Record<string, string>> {
+        const methodName = 'getEnvironmentVariablesFromEnvFiles';
+        this.logger.debug(DockerComposeParser.name, methodName, 'Building the environment variables from env files');
+
+        if (!envFiles) {
+            return {};
+        }
+
+        let envFilesArray: string[] = [];
+
+        if (typeof envFiles === 'string') {
+            envFilesArray.push(envFiles);
+        } else if (Array.isArray(envFiles)) {
+            envFilesArray = envFiles.reduce((acc: string[], envFile: string | DockerComposeEnvFile) => {
+                if (typeof envFile === 'string') {
+                    acc.push(envFile);
+                } else if (envFile.path) {
+                    acc.push(envFile.path);
+                }
+
+                return acc;
+            }, []);
+        } else if (envFiles.path) {
+            envFilesArray.push(envFiles.path);
+        }
+
+        return envFilesArray.reduce(async (accPromise: Promise<Record<string, string>>, envFilePath: string) => {
+            const acc = await accPromise;
+            const resolvedEnvFilePath = resolve(dirname(this.fullDockerComposeFilePath), envFilePath);
+            try {
+                const envFileContent = await readFile(resolvedEnvFilePath, 'utf-8');
+                const parsedEnvFile = parseDotEnv(envFileContent);
+                return { ...acc, ...parsedEnvFile };
+            } catch (error: unknown) {
+                let errorMessage = `Couldn't read env file at ${resolvedEnvFilePath}`;
+                if (error instanceof Error) {
+                    errorMessage = `${errorMessage}: ${error.message}`;
+                }
+                this.logger.warn(DockerComposeParser.name, methodName, errorMessage, CODES.ENV_FILE_NOT_FOUND);
+                return acc;
+            }
+        },Promise.resolve({}));
+    }
+
+
+    public async buildEnvironment(environment: Record<string, ComposeYamlScalar> | string[] | undefined, envFiles?: string | DockerComposeEnvFile | (string | DockerComposeEnvFile)[]): Promise<Record<string, ComposeYamlScalar>> {
+        const methodName = 'buildEnvironment';
+        this.logger.debug(DockerComposeParser.name, methodName, 'Building the environment variables');
+        let fullEnvironment: Record<string, string> = envFiles
+            ? await this.getEnvironmentVariablesFromEnvFiles(envFiles)
+            : {};
+
+        fullEnvironment = {
+            ...fullEnvironment,
+            ...(await this.getEnvironmentVariablesFromRecord(environment))
+        };
+
+        return fullEnvironment;
     }
 
     public buildCommand(command: string | string[] | null | undefined): string[] {
@@ -319,7 +392,7 @@ export class DockerComposeParser {
                 return {
                     name: serviceName,
                     image: dockerComposeService.image,
-                    environment: await this.buildEnvironment(dockerComposeService.environment),
+                    environment: await this.buildEnvironment(dockerComposeService.environment, dockerComposeService.env_file),
                     command: this.buildCommand(dockerComposeService.command),
                     portsMapping: this.buildPortsMapping(dockerComposeService.ports),
                     exposePorts: this.buildExposePorts(dockerComposeService.expose),

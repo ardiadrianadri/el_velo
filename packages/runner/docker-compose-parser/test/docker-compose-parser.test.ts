@@ -192,6 +192,51 @@ describe('DockerComposeParser construction and file loading', () => {
         );
     });
 
+    it('continues when reading the interpolation .env file rejects with a non-Error value', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+        readFileMock.mockResolvedValueOnce('{"services":{"api":{"image":"example/api"}}}');
+        readFileMock.mockRejectedValueOnce('env file access failed');
+
+        await expect(parser.getDockerComposeFile(filePath)).resolves.toMatchObject({
+            services: { api: { image: 'example/api' } }
+        });
+        expect(logger.warn).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getInterpolationEnvironment',
+            "Couldn't read .env file",
+            CODES.ENV_FILE_NOT_FOUND
+        );
+    });
+
+    it('wraps unexpected interpolation failures with the interpolation error code', async () => {
+        const directory = await createTempDir();
+        const filePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+        yamlLoadMock.mockReturnValueOnce({
+            get services() {
+                throw new Error('compose object access failed');
+            }
+        });
+
+        await expect(parser.getDockerComposeFile(filePath)).rejects.toMatchObject({
+            code: CODES.COMPOSE_INTERPOLATION_ERROR,
+            message: "Couldn't load or interpolate Docker Compose variables"
+        });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getDockerComposeFile',
+            expect.objectContaining({ code: CODES.COMPOSE_INTERPOLATION_ERROR })
+        );
+    });
+
     it('interpolates Compose values from the environment before validation', async () => {
         const directory = await createTempDir();
         await writeEnvFile(directory, [
@@ -309,7 +354,6 @@ describe('DockerComposeParser value builders', () => {
         ])).resolves.toEqual({
             FEATURE: 'enabled',
             COMPOSE_TEST_MISSING_ENV: '',
-            COMPOSE_TEST_UNSET_ENV_EXPECTED_ABSENT: '',
             MODE: 'test',
             TOKEN: 'part=two',
             EMPTY: ''
@@ -321,7 +365,70 @@ describe('DockerComposeParser value builders', () => {
             ENABLED: true,
             OPTIONAL: null
         };
-        await expect(parser.buildEnvironment(environment)).resolves.toBe(environment);
+        await expect(parser.buildEnvironment(environment, undefined)).resolves.toEqual({
+            MODE: 'test',
+            RETRIES: '3',
+            ENABLED: 'true'
+        });
+        await expect(parser.buildEnvironment({ MODE: 'test' })).resolves.toEqual({ MODE: 'test' });
+    });
+
+    it('loads env_file paths from strings and objects, in order, and merges them into the service environment', async () => {
+        const directory = await createTempDir();
+        const composePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        await writeEnvFile(directory, 'SHARED=first\nFIRST_ONLY=first');
+        const secondEnvPath = resolve(directory, 'second.env');
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(secondEnvPath, 'SHARED=second\nSECOND_ONLY=second', 'utf-8');
+
+        const parser = new DockerComposeParser(composePath, asLogger(makeLogger()));
+
+        await expect(parser.getEnvironmentVariablesFromEnvFiles([
+            '.env',
+            { path: 'second.env' },
+            { path: '' }
+        ])).resolves.toEqual({
+            SHARED: 'second',
+            FIRST_ONLY: 'first',
+            SECOND_ONLY: 'second'
+        });
+        await expect(parser.getEnvironmentVariablesFromEnvFiles({ path: '.env' }))
+            .resolves.toEqual({ SHARED: 'first', FIRST_ONLY: 'first' });
+        await expect(parser.getEnvironmentVariablesFromEnvFiles({ path: '' })).resolves.toEqual({});
+        await expect(parser.getEnvironmentVariablesFromEnvFiles(undefined)).resolves.toEqual({});
+        await expect(parser.buildEnvironment({ SHARED: 'service' }, '.env')).resolves.toEqual({
+            SHARED: 'service',
+            FIRST_ONLY: 'first'
+        });
+    });
+
+    it('warns and continues when an env_file cannot be read', async () => {
+        const directory = await createTempDir();
+        const composePath = await writeComposeFile(directory, {
+            services: { api: { image: 'example/api' } }
+        });
+        const logger = makeLogger();
+        const parser = new DockerComposeParser(composePath, asLogger(logger));
+
+        readFileMock.mockRejectedValueOnce(new Error('permission denied'));
+        await expect(parser.getEnvironmentVariablesFromEnvFiles('missing.env')).resolves.toEqual({});
+        expect(logger.warn).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getEnvironmentVariablesFromEnvFiles',
+            expect.stringContaining('permission denied'),
+            CODES.ENV_FILE_NOT_FOUND
+        );
+
+        readFileMock.mockRejectedValueOnce('read failed');
+        await expect(parser.getEnvironmentVariablesFromEnvFiles('another-missing.env')).resolves.toEqual({});
+        expect(logger.warn).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getEnvironmentVariablesFromEnvFiles',
+            expect.stringContaining("Couldn't read env file at"),
+            CODES.ENV_FILE_NOT_FOUND
+        );
     });
 
     it('builds commands from strings, arrays and absent values', () => {
@@ -478,13 +585,59 @@ describe('DockerComposeParser environment conversion', () => {
         );
     });
 
+    it('rejects a service with an empty name', async () => {
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+
+        await expect(parser.dockerComposeToEnvironment({ services: { '': { image: 'example/api' } } }))
+            .rejects.toMatchObject({ code: CODES.NO_SERVICE_DEFINED });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'dockerComposeToEnvironment',
+            expect.objectContaining({ code: CODES.NO_SERVICE_DEFINED })
+        );
+    });
+
+    it('propagates service conversion errors and wraps unexpected failures', async () => {
+        const logger = makeLogger();
+        const parser = new DockerComposeParser('compose.yaml', asLogger(logger));
+        const compose: DockerComposeFile = {
+            services: { api: { image: 'example/api', ports: ['80'] } }
+        };
+
+        await expect(parser.dockerComposeToEnvironment(compose)).rejects.toMatchObject({
+            code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION
+        });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'dockerComposeToEnvironment',
+            expect.objectContaining({ code: CODES.WRONG_MAPPING_PORTS_CONFIGURATION })
+        );
+
+        vi.spyOn(parser, 'buildCommand').mockImplementation(() => {
+            throw new Error('unexpected command conversion failure');
+        });
+        await expect(parser.dockerComposeToEnvironment({
+            services: { api: { image: 'example/api' } }
+        })).rejects.toMatchObject({ code: CODES.DOCKER_COMPOSE_FILE_PARSE_ERROR });
+        expect(logger.error).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'dockerComposeToEnvironment',
+            expect.objectContaining({ code: CODES.DOCKER_COMPOSE_FILE_PARSE_ERROR })
+        );
+    });
+
     it('parses a Compose file end to end', async () => {
         const directory = await createTempDir();
+        const envFilePath = resolve(directory, 'service.env');
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(envFilePath, 'FEATURE=from-env-file\nDATABASE_URL=postgres://localhost/app', 'utf-8');
         const filePath = await writeComposeFile(directory, {
             services: {
                 api: {
                     image: 'example/api',
                     environment: ['FEATURE=test', 'MODE=test'],
+                    env_file: 'service.env',
                     command: 'node server.js',
                     ports: ['8080:80'],
                     expose: [80],
@@ -500,7 +653,11 @@ describe('DockerComposeParser environment conversion', () => {
             services: [{
                 name: 'api',
                 image: 'example/api',
-                environment: { FEATURE: 'test', MODE: 'test' },
+                environment: {
+                    FEATURE: 'test',
+                    MODE: 'test',
+                    DATABASE_URL: 'postgres://localhost/app'
+                },
                 command: ['node', 'server.js'],
                 portsMapping: ['8080:80'],
                 exposePorts: ['80'],

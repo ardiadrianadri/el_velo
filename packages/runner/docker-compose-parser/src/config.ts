@@ -49,6 +49,10 @@ export const CODES: Record<string, Code> = {
     UNKNOWN_ERROR: {
         id: '6999',
         description: 'An unknown error occurred.',
+    },
+    ENV_VARIABLE_NOT_FOUND: {
+        id: '6011',
+        description: 'A required Docker Compose environment variable is not found.'
     }
 };
 
