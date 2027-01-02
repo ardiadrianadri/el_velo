@@ -372,9 +372,21 @@ describe('DockerComposeParser value builders', () => {
             MODE: 'test',
             RETRIES: '3',
             ENABLED: 'true',
+            OPTIONAL: 'set-in-process',
             COMPOSE_TEST_EMPTY_ENV: 'from-process'
         });
         await expect(parser.buildEnvironment({ MODE: 'test' })).resolves.toEqual({ MODE: 'test' });
+
+        const logger = makeLogger();
+        const warningParser = new DockerComposeParser('compose.yaml', asLogger(logger));
+        await expect(warningParser.buildEnvironment({ COMPOSE_TEST_UNSET_NULL_VALUE: null }, undefined))
+            .resolves.toEqual({});
+        expect(logger.warn).toHaveBeenCalledWith(
+            DockerComposeParser.name,
+            'getEnvironmentVariablesFromRecord',
+            'The environment variable COMPOSE_TEST_UNSET_NULL_VALUE is empty',
+            CODES.EMPTY_ENVIRONMENT_VARIABLE
+        );
     });
 
     it('loads env_file paths from strings and objects, in order, and merges them into the service environment', async () => {
@@ -601,6 +613,30 @@ describe('DockerComposeParser value builders', () => {
             expect.objectContaining({ code: CODES.VOLUME_CONFIGURATION_INFERRED })
         );
     });
+
+    it('warns and omits unsupported volume types and bind mounts without a source', () => {
+        const logger = makeLogger();
+        const volumeParser = new DockerComposeParser('compose.yaml', asLogger(logger));
+
+        expect(volumeParser.buildVolumesMapping([
+            { type: 'volume', target: '/named-volume' },
+            { type: 'bind', target: '/missing-source' }
+        ])).toEqual([]);
+        expect(logger.warn).toHaveBeenNthCalledWith(
+            1,
+            DockerComposeParser.name,
+            'buildVolumesMapping',
+            "The volume type 'volume' is not supported; only bind mounts are supported",
+            CODES.NOT_SUPPORTED_BIND_VOLUME_MODE
+        );
+        expect(logger.warn).toHaveBeenNthCalledWith(
+            2,
+            DockerComposeParser.name,
+            'buildVolumesMapping',
+            "The source for volume '/missing-source' is not defined",
+            CODES.SOURCE_VOLUME_NOT_FOUND
+        );
+    });
 });
 
 describe('DockerComposeParser environment conversion', () => {
@@ -630,7 +666,7 @@ describe('DockerComposeParser environment conversion', () => {
                     command: ['node', 'server.js'],
                     portsMapping: ['8080:80', '8443:443'],
                     exposePorts: ['80', '443'],
-                    volumes: [`${resolve(process.cwd(), 'data')}:/data`, '/cache:/cache:rw']
+                    volumes: [`${resolve(process.cwd(), 'data')}:/data`]
                 },
                 {
                     name: 'worker',

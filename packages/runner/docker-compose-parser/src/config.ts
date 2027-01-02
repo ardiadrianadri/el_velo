@@ -57,6 +57,14 @@ export const CODES: Record<string, Code> = {
     ENV_FILE_FORMAT_NOT_SUPPORTED: {
         id: '6012',
         description: 'The Docker Compose env_file format is not supported.'
+    },
+    NOT_SUPPORTED_BIND_VOLUME_MODE: {
+        id: '6013',
+        description: 'The Docker Compose bind volume mode is not supported.'
+    },
+    SOURCE_VOLUME_NOT_FOUND: {
+        id: '6014',
+        description: 'The Docker Compose source volume is not found.'
     }
 };
 

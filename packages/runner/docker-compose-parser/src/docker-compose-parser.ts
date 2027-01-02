@@ -188,15 +188,27 @@ export class DockerComposeParser {
 
 
         return Object.entries(environment).reduce((acc, [key, value]) => {
-            if (value === null && interpolationEnvironment[key] !== undefined) {
-                this.logger.warn(DockerComposeParser.name, methodName, `The environment variable ${key} is empty`, CODES.EMPTY_ENVIRONMENT_VARIABLE);
-                return acc;
+            let result = acc;
+
+            if (value !== null) {
+                result = {
+                    ...acc,
+                    [key]: String(value)
+                };
             }
 
-            return {
-                ...acc,
-                [key]: value ? value.toString() : interpolationEnvironment[key]
-            };
+            if (interpolationEnvironment[key] !== undefined) {
+                result = {
+                    ...result,
+                    [key]: interpolationEnvironment[key]
+                };
+            }
+
+            if (value === null && interpolationEnvironment[key] === undefined) {
+                this.logger.warn(DockerComposeParser.name, methodName, `The environment variable ${key} is empty`, CODES.EMPTY_ENVIRONMENT_VARIABLE);
+            }
+
+            return result;
         }, {});
     }
 
@@ -379,10 +391,16 @@ export class DockerComposeParser {
         return volumes.map(volume => {
             if (typeof (volume) === 'object') {
                 if (volume.type !== DockerComposeMountType.Bind) {
+                    this.logger.warn(DockerComposeParser.name, methodName, `The volume type '${volume.type}' is not supported; only bind mounts are supported`, CODES.NOT_SUPPORTED_BIND_VOLUME_MODE);
                     return null;
                 }
 
-                const source = this.resolveBindMountSource(volume.source ?? volume.target);
+                if (!volume.source) {
+                    this.logger.warn(DockerComposeParser.name, methodName, `The source for volume '${volume.target}' is not defined`, CODES.SOURCE_VOLUME_NOT_FOUND);
+                    return null;
+                }
+
+                const source = this.resolveBindMountSource(volume.source);
                 return `${source}:${volume.target}:${volume.read_only ? 'ro' : 'rw'}`;
             } else {
                 const sourceSeparatorIndex = volume.indexOf(':');
