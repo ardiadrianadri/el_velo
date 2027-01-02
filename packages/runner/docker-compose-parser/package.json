@@ -1,0 +1,25 @@
+{
+  "name": "@el_velo/docker-compose-parser",
+  "version": "1.0.0",
+  "description": "",
+  "types": "./dist/index.d.ts",
+  "author": "Adrian Ferreres Esteller",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "build": "tsc -b tsconfig.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+  },
+  "dependencies": {
+    "@el_velo/common": "^1.0.0",
+    "@el_velo/docker-orchestator": "^1.0.0",
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.9",
+    "@vitest/coverage-v8": "^5.1.2",
+    "vitest": "^5.0.2"
+  }
+}

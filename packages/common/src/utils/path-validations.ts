@@ -34,5 +34,33 @@ export class PathValidation {
         }
 
         return true;
-    } 
+    }
+    
+    public async isAFolder(path: string): Promise<boolean> {
+        try {
+            if (!path) {
+                return false;
+            }
+
+            const stats = await promisify(fs.stat)(path);
+            return stats.isDirectory();
+        }
+        catch {
+            return false;
+        }
+    }
+
+    public async isAFile (path: string): Promise<boolean> {
+        try {
+            if(!path) {
+                return false;
+            }
+
+            const stats = await promisify(fs.stat)(path);
+
+            return stats.isFile();
+        } catch {
+            return false;
+        }
+    }
 }

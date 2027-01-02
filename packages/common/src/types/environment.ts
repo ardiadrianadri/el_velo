@@ -1,11 +1,12 @@
 import type { WaitStrategy } from 'testcontainers';
 import type { Result } from './result.js';
 import type { Observable } from 'rxjs';
+import type { ComposeYamlScalar } from './docker-compose.js';
 
 export interface Service {
     name: string;
     image: string;
-    environment?: Record<string, string>;
+    environment?: Record<string, ComposeYamlScalar>;
     command?: string[];
     exposePorts?: string[];
     portsMapping?: string[];
